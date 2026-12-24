@@ -1,0 +1,88 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SkyHop World</title>
+<script>window.CESIUM_BASE_URL='https://cdn.jsdelivr.net/npm/cesium@1.119.0/Build/Cesium/'</script>
+<script src="https://cdn.jsdelivr.net/npm/cesium@1.119.0/Build/Cesium/Cesium.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.119.0/Build/Cesium/Widgets/widgets.css">
+<style>
+html,body,#c{margin:0;width:100%;height:100%;overflow:hidden;font:15px system-ui,sans-serif;color:#fff}
+.p{position:fixed;background:rgba(10,30,50,.75);border-radius:10px;padding:8px 12px;z-index:5}
+#top{top:8px;left:8px;right:8px;display:flex;gap:16px;flex-wrap:wrap;align-items:center}
+#pad{left:12px;bottom:40px;display:grid;grid-template-columns:repeat(3,56px);gap:6px}
+#thr{right:12px;bottom:40px;text-align:center}
+#thr input{writing-mode:vertical-lr;direction:rtl;height:140px;width:44px}
+button,select{height:44px;border:0;border-radius:8px;font:inherit;touch-action:none}
+</style></head><body><div id="c"></div>
+<div class="p" id="top"><select id="ap" aria-label="Airport"></select><span id="hud"></span><button id="rs">Restart</button><button id="view">View</button><button id="fl">Flaps off</button><button id="ap2">Autopilot off</button><button id="tm">Live time</button><button id="fg">Fog off</button><button id="bd">3D buildings</button><button id="snd">Sound off</button><button id="gr">Gear down</button><span id="msg">Loading map…</span></div>
+<div class="p" id="pad"><span></span><button data-k="ArrowUp">Nose down</button><span></span><button data-k="ArrowLeft">Left</button><button data-k="ArrowDown">Nose up</button><button data-k="ArrowRight">Right</button></div>
+<div class="p" id="thr"><input id="t" type="range" min="0" max="100" value="0" aria-label="Throttle"><div>Throttle</div></div>
+<script>
+const $=i=>document.getElementById(i),C=Cesium,K={};
+const AP=[['Delhi',77.1031,28.5665,237],['Dubai',55.3644,25.2528,20],['San Francisco',-122.3580,37.6135,5,298],['Innsbruck',11.344,47.2602,580]];
+AP.forEach((a,i)=>$('ap').add(new Option(a[0],i)));
+let lon,lat,alt,v,hd,pt,bk,dead,chase=true,flaps=false,hold=null,noon=false,fog=false,ground=true,gear=true;
+function reset(){const a=AP[$('ap').value];lon=C.Math.toRadians(a[1]);lat=C.Math.toRadians(a[2]);alt=a[3]+3;v=0;ground=true;gear=true;$('gr').textContent='Gear down';pt=bk=0;hd=C.Math.toRadians(a[4]||0);dead=false;hold=null;$('ap2').textContent='Autopilot off';$('t').value=0;$('msg').textContent='Line up, full throttle, then Nose up at 80 kt. Throttle 0 brakes.'}
+$('ap').onchange=()=>{reset();$('ap').blur()};
+addEventListener('keydown',e=>{K[e.key]=1;if(e.key.startsWith('Arrow'))e.preventDefault()});addEventListener('keyup',e=>K[e.key]=0);
+document.querySelectorAll('[data-k]').forEach(b=>{b.onpointerdown=()=>K[b.dataset.k]=1;b.onpointerup=b.onpointerleave=b.onpointercancel=()=>K[b.dataset.k]=0});
+(async()=>{
+try{
+const viewer=new C.Viewer('c',{baseLayer:new C.ImageryLayer(new C.UrlTemplateImageryProvider({url:'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',maximumLevel:19,credit:'Imagery: Esri, Maxar, Earthstar Geographics'})),
+terrainProvider:await C.ArcGISTiledElevationTerrainProvider.fromUrl('https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer'),
+baseLayerPicker:false,geocoder:false,homeButton:false,sceneModePicker:false,navigationHelpButton:false,animation:false,timeline:false,fullscreenButton:false,infoBox:false,selectionIndicator:false});
+viewer.scene.screenSpaceCameraController.enableInputs=false;
+const sc=viewer.scene;sc.globe.enableLighting=true;sc.highDynamicRange=true;sc.msaaSamples=4;sc.postProcessStages.fxaa.enabled=true;viewer.shadows=true;viewer.clock.shouldAnimate=true;
+const pos=()=>C.Cartesian3.fromRadians(lon,lat,alt);
+const part=(x,y,z,color)=>viewer.entities.add({position:new C.CallbackProperty(()=>C.Matrix4.multiplyByPoint(C.Matrix4.fromTranslationQuaternionRotationScale(pos(),quat(),new C.Cartesian3(1,1,1)),z,new C.Cartesian3()),false),orientation:new C.CallbackProperty(()=>quat(),false),show:true,box:{dimensions:new C.Cartesian3(x,y,1),material:color}});
+const quat=()=>C.Transforms.headingPitchRollQuaternion(pos(),new C.HeadingPitchRoll(hd-Math.PI/2,pt,bk));
+const V=(a,b,c)=>new C.Cartesian3(a,b,c);
+const model=[part(16,2,V(0,0,0),C.Color.WHITE),part(3,20,V(0,0,0),C.Color.LIGHTGRAY),part(2,7,V(-7,0,.5),C.Color.LIGHTGRAY),part(2,.5,V(-7,0,2),C.Color.ORANGERED)];
+$('rs').onclick=()=>reset();
+$('gr').onclick=()=>{if(!ground){gear=!gear;$('gr').textContent=gear?'Gear down':'Gear up'}};
+$('view').onclick=()=>chase=!chase;
+$('fl').onclick=()=>{flaps=!flaps;$('fl').textContent=flaps?'Flaps on':'Flaps off'};
+$('ap2').onclick=()=>{if(ground)return;hold=hold===null?alt:null;$('ap2').textContent=hold===null?'Autopilot off':'Autopilot on'};
+$('tm').onclick=()=>{noon=!noon;viewer.clock.currentTime=C.JulianDate.fromDate(noon?new Date(Date.UTC(2026,5,21,0,0)+(12-C.Math.toDegrees(lon)/15)*36e5):new Date());$('tm').textContent=noon?'Midday':'Live time'};
+$('fg').onclick=()=>{fog=!fog;sc.fog.density=fog?.002:.0002;sc.fog.minimumBrightness=fog?.6:.03;$('fg').textContent=fog?'Fog on':'Fog off'};
+$('bd').onclick=async()=>{const t=prompt('Paste your free Cesium ion access token');if(!t)return;try{C.Ion.defaultAccessToken=t.trim();sc.primitives.add(await C.createOsmBuildingsAsync());$('bd').disabled=true}catch(e){$('msg').textContent='Buildings did not load. Check the token.'}};
+let ac,osc,gain,on=false;
+$('snd').onclick=()=>{if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)();osc=ac.createOscillator();osc.type='sawtooth';const f=ac.createBiquadFilter();f.frequency.value=400;gain=ac.createGain();osc.connect(f).connect(gain).connect(ac.destination);osc.start()}ac.resume();on=!on;$('snd').textContent=on?'Sound on':'Sound off'};
+reset();let last=performance.now();
+viewer.scene.preRender.addEventListener(()=>{
+const now=performance.now(),dt=Math.min(.05,(now-last)/1000);last=now;
+if(!dead){
+const ix=(K.ArrowRight?1:0)-(K.ArrowLeft?1:0),iy=(K.ArrowDown?1:0)-(K.ArrowUp?1:0),thr=$('t').value/100;
+const vs=flaps?27:35,g=viewer.scene.globe.getHeight(new C.Cartographic(lon,lat));
+if(ground){
+bk=0;hd+=ix*Math.min(v,20)*.02*dt;
+v=Math.max(0,v+(thr*14-v*v*(flaps?.0016:.0009)-(thr<.05?5:.6))*dt);
+pt=v>vs+5?Math.max(0,Math.min(.25,pt+iy*dt*.35)):0;
+if(g!==undefined)alt=g+3;
+if(pt>.04){ground=false;alt+=1;$('msg').textContent='Airborne. Raise the gear. Lower it before landing.'}
+}else{
+if(hold!==null&&!iy)pt+=(Math.max(-.15,Math.min(.15,(hold-alt)/500))-pt)*dt;
+if(hold!==null&&iy)hold=alt;
+bk+=(ix*.7-bk)*Math.min(1,dt*2);
+pt=Math.max(-.5,Math.min(.4,pt+iy*dt*.35));
+v=Math.max(0,v+(thr*14-v*v*((flaps?.0016:.0009)+(gear?.0002:0))-Math.sin(pt)*9.8)*dt);
+if(v<vs)pt=Math.max(-.5,pt-dt*.4);
+hd+=9.8*Math.tan(bk)/Math.max(v,40)*dt;
+alt+=(v*Math.sin(pt)-Math.max(0,vs-v))*dt;
+}
+const d=v*Math.cos(pt)*dt;
+lat+=d*Math.cos(hd)/6371000;lon+=d*Math.sin(hd)/(6371000*Math.cos(lat));
+if(!ground&&g!==undefined&&alt<g+3){
+alt=g+3;
+if(gear&&v<80&&pt>-.12&&Math.abs(bk)<.2){ground=true;pt=0;hold=null;$('ap2').textContent='Autopilot off';$('msg').textContent='Touchdown! Close the throttle to brake.'}
+else{dead=true;$('msg').textContent='Crashed. Pick an airport to try again.'}
+}
+}
+if(ac){const t=$('t').value/100;osc.frequency.value=45+t*90;gain.gain.value=on&&!dead?.04+t*.08:0}
+model.forEach(m=>m.show=chase);
+viewer.camera.setView(chase?{destination:C.Cartesian3.fromRadians(lon-70*Math.sin(hd)/(6371000*Math.cos(lat)),lat-70*Math.cos(hd)/6371000,alt+16),orientation:{heading:hd,pitch:-.2,roll:0}}:{destination:pos(),orientation:{heading:hd,pitch:pt,roll:bk}});
+$('hud').textContent=`${Math.round(v*1.944)} kt, ${Math.round(alt*3.281)} ft above sea level`;
+});
+$('ap').addEventListener('change',()=>viewer.camera.cancelFlight());
+}catch(e){$('msg').textContent='The map did not load. Check your internet connection and reload.'}
+})();
+</script></body></html>
