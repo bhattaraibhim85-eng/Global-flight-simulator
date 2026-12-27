@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Nepal 3D Drive</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#9fc3e8;font:15px system-ui,sans-serif;color:#fff;user-select:none;-webkit-user-select:none}
+canvas{display:block;touch-action:none}
+.b{position:fixed;background:#10203acc;border-radius:10px;padding:8px 12px}
+button{position:fixed;bottom:34px;height:64px;min-width:66px;border:2px solid #fff8;border-radius:14px;background:#10203acc;color:#fff;font:700 18px system-ui;touch-action:none}
+#info{top:calc(8px + env(safe-area-inset-top));left:8px;max-width:52%}
+#mini{position:fixed;top:calc(8px + env(safe-area-inset-top));right:8px;width:140px;border:2px solid #fff;border-radius:6px}
+#full{position:fixed;inset:0;background:#081226;overflow:auto;text-align:center;z-index:2;touch-action:pan-x pan-y}
+#big{width:max(100%,900px);touch-action:pan-x pan-y}
+#err{left:8px;right:8px;top:35%;text-align:center}
+#cred{position:fixed;bottom:6px;width:100%;text-align:center;font-size:10px;text-shadow:0 0 3px #000}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="b" id="info">Loading Nepal…</div>
+<canvas id="mini"></canvas>
+<div class="b" id="err" hidden>Map images didn’t load. Download this file and open it in Chrome with the internet on.</div>
+<button data-k="l" style="left:10px" aria-label="Steer left">◀</button>
+<button data-k="r" style="left:86px" aria-label="Steer right">▶</button>
+<button data-k="b" style="right:86px">Brake</button>
+<button data-k="g" style="right:10px">Gas</button>
+<button id="turbo" style="right:10px;bottom:106px">Turbo</button>
+<button id="temple" style="right:10px;bottom:178px">Temples</button>
+<div id="cred">Imagery © Esri, Maxar, Earthstar Geographics. Terrain: AWS Terrain Tiles</div>
+<div id="full" hidden><p>Full size: about 885 km long, 145–241 km wide. Tap to drive there, swipe to see more. <u id="close">Close</u></p><canvas id="big"></canvas></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const lon2x=(l,z)=>(l+180)/360*2**z, lat2y=(l,z)=>(1-Math.asinh(Math.tan(l*Math.PI/180))/Math.PI)/2*2**z;
+const x2lon=(x,z)=>x/2**z*360-180, y2lat=(y,z)=>Math.atan(Math.sinh(Math.PI*(1-2*y/2**z)))*180/Math.PI;
+const SAT=(z,x,y)=>`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
+const DEM=(z,x,y)=>`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
+const load=u=>new Promise((ok,no)=>{const i=new Image;i.crossOrigin='anonymous';i.onload=()=>ok(i);i.onerror=no;i.src=u});
+const fail=()=>$('err').hidden=false;
+const border='80.55,29.85 80.82,30.14 80.58,30.36 80.9,30.3 81.03,30.22 81.33,30.15 81.6,30.45 82,30.33 82.18,30.06 82.5,29.95 82.7,29.7 83.15,29.62 83.55,29.19 83.83,29.32 84.2,29.25 84.25,28.9 84.65,28.73 85.1,28.65 85.1,28.33 85.6,28.25 85.72,28.38 86,27.9 86.2,28.17 86.43,27.9 86.75,28.02 87.1,27.83 87.7,27.95 88.15,27.88 88.15,27.7 88.01,27.4 88.1,27.1 88.17,26.75 88.1,26.45 87.55,26.38 87,26.53 86.75,26.43 86.3,26.6 85.85,26.6 85.2,26.78 84.65,27.05 84.3,27.4 83.4,27.45 82.75,27.5 82.1,27.92 81.6,28 81.3,28.15 80.5,28.6 80.06,28.83 80.12,29 80.25,29.2 80.24,29.45 80.4,29.73'.split(' ').map(s=>s.split(',').map(Number));
+const inside=(a,b)=>{let r=false;for(let i=0,j=border.length-1;i<border.length;j=i++){const[p,q]=border[i],[s,t]=border[j];if(q>b!=t>b&&a<(s-p)*(b-q)/(t-q)+p)r=!r}return r};
+const cities='Kathmandu,85.32,27.71;Pokhara,83.99,28.21;Bharatpur,84.43,27.68;Butwal,83.45,27.7;Nepalgunj,81.62,28.07;Surkhet,81.63,28.6;Mahendranagar,80.18,28.97;Jumla,82.18,29.27;Jomsom,83.73,28.78;Janakpur,85.92,26.73;Biratnagar,87.27,26.47;Ilam,87.93,26.91;Namche Bazaar,86.71,27.8;Birgunj,84.87,27.02'.split(';').map(s=>{const[n,a,b]=s.split(',');return{n,lon:+a,lat:+b}});
+
+// true scale: 1 unit = 1 metre
+const M=40075016*Math.cos(28.3*Math.PI/180),N=32,leaves=new Map,dems={};
+const toWorld=(lon,lat)=>({x:lon2x(lon,0)*M,z:lat2y(lat,0)*M});
+const lonlat=(x,z)=>[x2lon(x/M,0),y2lat(z/M,0)];
+const scene=new THREE.Scene;scene.background=new THREE.Color('#9fc3e8');scene.fog=new THREE.Fog('#9fc3e8',8000,75000);
+const cam=new THREE.PerspectiveCamera(65,1,1,200000);
+const ren=new THREE.WebGLRenderer({antialias:true,logarithmicDepthBuffer:true});ren.setPixelRatio(Math.min(devicePixelRatio,2));document.body.prepend(ren.domElement);
+const lin=c=>new THREE.Color(c).convertSRGBToLinear();
+ren.outputEncoding=THREE.sRGBEncoding;ren.toneMapping=THREE.ACESFilmicToneMapping;
+ren.shadowMap.enabled=true;ren.shadowMap.type=THREE.PCFSoftShadowMap;
+const sun=new THREE.DirectionalLight('#fff2dd',1);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);sun.shadow.bias=-.001;
+Object.assign(sun.shadow.camera,{left:-12,right:12,top:12,bottom:-12,near:1,far:100});
+scene.add(sun,sun.target,new THREE.HemisphereLight('#bfd8ff','#6b5a45',.7));
+// sky environment for reflections
+const sky=new THREE.SphereGeometry(50,32,16),cols=[];
+for(let i=0;i<sky.attributes.position.count;i++){const y=sky.attributes.position.getY(i)/50,c=y>0?new THREE.Color(.8,.88,1).lerp(new THREE.Color(.2,.42,.85),y):new THREE.Color(.2,.16,.11);cols.push(c.r,c.g,c.b)}
+sky.setAttribute('color',new THREE.Float32BufferAttribute(cols,3));
+const env=new THREE.Scene;env.add(new THREE.Mesh(sky,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.BackSide})));
+scene.environment=new THREE.PMREMGenerator(ren).fromScene(env).texture;
+const resize=()=>{ren.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()};onresize=resize;resize();
+const rc=document.createElement('canvas');rc.width=rc.height=256;const rx=rc.getContext('2d',{willReadFrequently:true});
+function dem(z,x,y){
+  const k=z+'/'+x+'/'+y;if(dems[k])return dems[k];
+  const d=dems[k]={};
+  d.p=load(DEM(z,x,y)).then(im=>{rx.drawImage(im,0,0);const c=rx.getImageData(0,0,256,256).data,h=new Float32Array(65536);
+    for(let i=0;i<65536;i++)h[i]=Math.max(0,c[i*4]*256+c[i*4+1]+c[i*4+2]/256-32768);d.h=h}).catch(()=>{fail();d.h=new Float32Array(65536)});
+  return d;
+}
+function sample(h,fx,fy){
+  const i=Math.max(0,Math.min(254.999,fx*256-.5)),j=Math.max(0,Math.min(254.999,fy*256-.5)),a=i|0,b=j|0,u=i-a,v=j-b,k=b*256+a;
+  return(h[k]*(1-u)+h[k+1]*u)*(1-v)+(h[k+256]*(1-u)+h[k+257]*u)*v;
+}
+function height(x,z){const s=M/4096,fx=x/s,fy=z/s,d=dems['12/'+(fx|0)+'/'+(fy|0)];return d&&d.h?sample(d.h,fx%1,fy%1):null}
+function makeLeaf(key){
+  const[z,tx,ty]=key.split('/').map(Number),s=M/2**z,dz=Math.min(z,12),k=2**(z-dz),ex=Math.floor(tx/k),ey=Math.floor(ty/k),d=dem(dz,ex,ey),t={x:tx*s,z:ty*s};
+  Promise.all([d.p,load(SAT(z,tx,ty)).catch(fail)]).then(([,im])=>{
+    if(t.dead)return;
+    const g=new THREE.PlaneGeometry(1,1,N+2,N+2),p=g.attributes.position,uv=g.attributes.uv;
+    for(let j=0,n=0;j<N+3;j++)for(let i=0;i<N+3;i++,n++){
+      const u=Math.max(0,Math.min(1,(i-1)/N)),v=Math.max(0,Math.min(1,(j-1)/N)),skirt=i%(N+2)&&j%(N+2)?0:s*.05;
+      const at=(a,b)=>sample(d.h,tx/k-ex+a/k,ty/k-ey+b/k),q=1/N,nr=new THREE.Vector3(at(u-q,v)-at(u+q,v),2*s*q,at(u,v-q)-at(u,v+q)).normalize();
+      p.setXYZ(n,u*s,at(u,v)-skirt,v*s);uv.setXY(n,u,1-v);g.attributes.normal.setXYZ(n,nr.x,nr.y,nr.z);
+    }
+    let tex=null;if(im){tex=new THREE.Texture(im);tex.anisotropy=8;tex.encoding=THREE.sRGBEncoding;tex.needsUpdate=true}
+    t.mesh=new THREE.Mesh(g,new THREE.MeshStandardMaterial({roughness:1,metalness:0,envMapIntensity:.25,toneMapped:false,...(tex?{map:tex}:{color:lin('#62724f')})}));t.mesh.receiveShadow=true;t.mesh.visible=false;scene.add(t.mesh);
+  });
+  return t;
+}
+function drop(k){const t=leaves.get(k);t.dead=true;if(t.mesh){scene.remove(t.mesh);t.mesh.geometry.dispose();if(t.mesh.material.map)t.mesh.material.map.dispose();t.mesh.material.dispose()}leaves.delete(k)}
+let pending=null;
+function wipe(){for(const k of[...leaves.keys()])drop(k);pending=null}
+function pick(z,x,y,max,out){const s=M/2**z,dx=Math.max(x*s-car.x,0,car.x-(x+1)*s),dz=Math.max(y*s-car.z,0,car.z-(y+1)*s);
+  if(z<max&&Math.hypot(dx,dz)<s*.8)for(let i=0;i<4;i++)pick(z+1,x*2+i%2,y*2+(i>>1),max,out);else out.push(z+'/'+x+'/'+y);return out}
+function stream(){
+  if(!pending){pending=[];const s=M/512,cx=Math.floor(car.x/s),cy=Math.floor(car.z/s),max=Math.abs(car.v)>100?14:17;
+    for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++)pick(9,cx+a,cy+b,max,pending);
+    for(const k of pending)if(!leaves.has(k))leaves.set(k,makeLeaf(k))}
+  if(pending.every(k=>leaves.get(k).mesh)){const keep=new Set(pending);for(const[k,t]of[...leaves])keep.has(k)?t.mesh.visible=true:drop(k);pending=null}
+}
+const jeep=new THREE.Group;jeep.rotation.order='YXZ';jeep.scale.setScalar(2.25);
+const std=(c,metalness,roughness)=>new THREE.MeshStandardMaterial({color:lin(c),metalness,roughness});
+const coat=c=>new THREE.MeshPhysicalMaterial({color:lin(c),metalness:.45,roughness:.35,clearcoat:1,clearcoatRoughness:.06});
+const paint=coat('#d7142f'),white=coat('#f4f6fa'),glass=std('#1b3558',.9,.05),rubber=std('#151515',0,.95),chrome=std('#e8ecef',1,.18),lamp=std('#fff4c2',0,.2);
+lamp.emissive=lin('#776a30');
+const part=(g,m,x,y,z)=>{const o=new THREE.Mesh(g,m);o.position.set(x,y,z);o.castShadow=true;jeep.add(o)};
+const box=(w,h,l,m,x,y,z)=>part(new THREE.BoxGeometry(w,h,l),m,x,y,z);
+box(1.1,.4,2,paint,0,.45,0);box(1,.4,1,white,0,.85,.25);box(1.02,.24,.8,glass,0,.86,.25);
+box(.9,.25,.05,glass,0,.85,-.27);box(.9,.22,.05,glass,0,.86,.76);
+for(const z of[-1.03,1.03])box(1.16,.14,.12,chrome,0,.33,z);
+for(const x of[-.35,.35])box(.2,.12,.04,lamp,x,.52,-1.01);
+for(const x of[-.6,.6])for(const z of[-.65,.65])for(const[r,w,m]of[[.27,.24,rubber],[.13,.26,chrome]])part(new THREE.CylinderGeometry(r,r,w,20).rotateZ(Math.PI/2),m,x,.27,z);
+scene.add(jeep);
+const car={...toWorld(85.362,27.7207),a:0,v:0,y:1350},keys={};
+
+// procedural foliage: only where the satellite picture is green
+const R=300,D=10,MAX=3000,masks={};let anchor=null,dirty=false;
+function green(x,z){
+  const s=M/32768,fx=x/s,fz=z/s,k=(fx|0)+'/'+(fz|0);let m=masks[k];
+  if(!m){m=masks[k]={};load(SAT(15,fx|0,fz|0)).then(im=>{rx.drawImage(im,0,0);m.d=rx.getImageData(0,0,256,256).data;dirty=true}).catch(()=>{})}
+  if(!m.d)return 0;const i=(((fz%1)*256|0)*256+((fx%1)*256|0))*4,r=m.d[i],g=m.d[i+1],b=m.d[i+2];
+  return g>=r&&g>=b*.95&&r+g+b<300?1:g>r*1.03&&r+g+b<420?.12:0;
+}
+const rnd=(i,j,k)=>{const v=Math.sin((i%9973)*12.9898+(j%9973)*78.233+k*37.719)*43758.5453;return v-Math.floor(v)};
+function merge(parts){const pos=[],nor=[];for(const g of parts){const f=g.index?g.toNonIndexed():g;pos.push(...f.attributes.position.array);nor.push(...f.attributes.normal.array)}
+  const o=new THREE.BufferGeometry;o.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));o.setAttribute('normal',new THREE.Float32BufferAttribute(nor,3));return o}
+// shrink trees close to the jeep so it stays visible
+const clearing=m=>{m.onBeforeCompile=h=>{h.vertexShader=h.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ntransformed*=smoothstep(9.,20.,length((modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.)).xz));');h.fragmentShader=h.fragmentShader.replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*vec3(.9,1.,.35)*(pow(max(0.,dot(normalize(-vViewPosition),directionalLights[0].direction)),4.)*1.4+.06);')};return m};
+const forest=geo=>{const m=new THREE.InstancedMesh(geo,clearing(new THREE.MeshStandardMaterial({roughness:1,metalness:0,envMapIntensity:.3,flatShading:true})),MAX);m.setColorAt(0,new THREE.Color);m.count=0;m.frustumCulled=false;scene.add(m);return m};
+const trunk=forest(new THREE.CylinderGeometry(.03,.05,.5,5).translate(0,.25,0));
+const broad=forest(merge([[0,.7,0,.3],[.2,.55,.07,.2],[-.18,.62,-.1,.22]].map(([x,y,z,r])=>new THREE.IcosahedronGeometry(r,0).translate(x,y,z))));
+const pine=forest(merge([[.3,.45,.45],[.23,.4,.65],[.16,.35,.83]].map(([r,h,y])=>new THREE.ConeGeometry(r,h,7).translate(0,y,0))));
+const trees=[trunk,broad,pine],dummy=new THREE.Object3D,tint=new THREE.Color;
+function add(m,h,l,sat){m.setMatrixAt(m.count,dummy.matrix);m.setColorAt(m.count++,tint.setHSL(h,sat,l).convertSRGBToLinear())}
+function plant(){
+  anchor={x:car.x,z:car.z};dirty=false;trees.forEach(m=>m.count=0);
+  const cx=Math.round(car.x/D),cz=Math.round(car.z/D),n=R/D;
+  for(let a=-n;a<=n;a++)for(let b=-n;b<=n;b++){
+    const i=cx+a,j=cz+b,x=(i+rnd(i,j,1)-.5)*D,z=(j+rnd(i,j,2)-.5)*D,d=Math.hypot(x-car.x,z-car.z);
+    if(d>R||trunk.count>=MAX||!clear(x,z)||rnd(i,j,3)>=green(x,z))continue;
+    const y=height(x,z);if(y===null||y>4000)continue;
+    const size=(6+rnd(i,j,4)*8)*(y>3500?.35:1)*Math.min(1,(R-d)/60),v=rnd(i,j,5);
+    dummy.position.set(x-anchor.x,y-.3,z-anchor.z);dummy.rotation.y=v*6.28;dummy.scale.setScalar(size);dummy.updateMatrix();
+    add(trunk,.07,.24,.4);
+    if(y>2200)add(pine,.37+v*.05,.18+v*.08,.45);else add(broad,.23+v*.09,.2+v*.1,.55);
+  }
+  city();
+  trees.forEach(m=>{m.instanceMatrix.needsUpdate=true;m.instanceColor.needsUpdate=true});
+}
+// temples at their approximate real places, stylised models
+const part2=(g,geo,m,y,x=0,z=0)=>{const o=new THREE.Mesh(geo,m);o.position.set(x,y,z);o.receiveShadow=true;g.add(o)};
+const bx=(w,h,d)=>new THREE.BoxGeometry(w,h,d),cyl=(a,b,h,n)=>new THREE.CylinderGeometry(a,b,h,n),dome=r=>new THREE.SphereGeometry(r,32,16,0,Math.PI*2,0,Math.PI/2);
+const gold=std('#e0b040',1,.25),brick=std('#9a3f2c',0,.85),wood=std('#4a2c1a',0,.7),stone=std('#b8b2a7',0,.9),lime=std('#f2f0ea',0,.6);
+function canvasTex(w,h,draw){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'));const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;return t}
+const eye=new THREE.MeshStandardMaterial({roughness:.4,map:canvasTex(90,70,e=>{e.fillStyle='#e0b040';e.fillRect(0,0,90,70);e.lineWidth=4;e.strokeStyle=e.fillStyle='#18234a';
+  for(const x of[24,66]){e.beginPath();e.moveTo(x-17,32);e.quadraticCurveTo(x,18,x+17,32);e.quadraticCurveTo(x,42,x-17,32);e.stroke();e.beginPath();e.arc(x,30,5,0,7);e.fill()}
+  e.fillStyle='#b1232a';e.font='30px serif';e.textAlign='center';e.fillText('१',45,64)})});
+function pagoda(g,tiers){
+  for(let i=0;i<3;i++)part2(g,bx(22-i*3,1.5,22-i*3),stone,.75+i*1.5);
+  let y=4.5;for(let i=0;i<tiers;i++,y+=6.2){const w=12-i*(tiers>3?1.8:3);part2(g,bx(w*.7,4,w*.7),brick,y+2);part2(g,cyl(w*.25,w,2.6,4).rotateY(Math.PI/4),i==tiers-1?gold:wood,y+5.3)}
+  part2(g,cyl(0,.8,3,8),gold,y+1.5);part2(g,bx(2,3,.3),gold,6,0,4.3);
+}
+function stupa(g,eyes){
+  for(let i=0;i<3;i++)part2(g,bx(60-i*8,2,60-i*8),lime,1+i*2);
+  part2(g,dome(18),lime,6);part2(g,bx(9,7,9),eyes?[eye,eye,gold,gold,eye,eye]:gold,27.5);
+  for(let i=0;i<6;i++)part2(g,bx(7-i*.9,1.4,7-i*.9),gold,31.7+i*1.4);
+  part2(g,cyl(0,1.2,3,12),gold,41.5);
+  if(eyes){const flag=['#1f5fbf','#f4f4f4','#d7262b','#2f9e44','#f2c200'].map(c=>{const m=std(c,0,.9);m.side=THREE.DoubleSide;return m});
+    for(const[x,z]of[[28,28],[-28,28],[28,-28],[-28,-28]])for(let k=1;k<15;k++){const t=k/15;part2(g,new THREE.PlaneGeometry(1.6,1.3),flag[k%5],40-34*t,x*t,z*t)}}
+}
+function mandir(g){
+  part2(g,bx(34,2,26),stone,1);part2(g,bx(28,9,20),lime,6.5);
+  for(const[x,z,r]of[[0,0,5],[-11,-7,2.5],[11,-7,2.5],[-11,7,2.5],[11,7,2.5]]){part2(g,cyl(r*.8,r*.8,r,16),lime,11+r/2,x,z);part2(g,dome(r),lime,11+r,x,z);part2(g,cyl(0,.4,2,8),gold,11+2*r+.8,x,z)}
+  for(let x=-11;x<12;x+=4.4)part2(g,bx(2,4,.3),wood,4,x,10.1);
+}
+const sites=[['Boudhanath Stupa',85.362,27.7215,'s'],['Swayambhunath',85.2904,27.7149,'s'],['Pashupatinath',85.3486,27.7105,2],['Nyatapola, Bhaktapur',85.4285,27.6714,5],['Changu Narayan',85.4278,27.7162,2],['Kathmandu Durbar Square',85.307,27.7043,3],['Manakamana',84.5842,27.9044,2],['Muktinath',83.871,28.8167,2],['Tal Barahi, Pokhara',83.9544,28.2071,2],['World Peace Pagoda, Pokhara',83.9445,28.2011,'w'],['Maya Devi Temple, Lumbini',83.276,27.4696,'m'],['Janaki Mandir, Janakpur',85.926,26.7307,'m'],['Tengboche Monastery',86.764,27.8362,3]].map(([name,lon,lat,k])=>{
+  const g=new THREE.Group;k==='s'?stupa(g,true):k==='w'?stupa(g):k==='m'?mandir(g):pagoda(g,k);g.visible=false;scene.add(g);return{name,g,d:1e9,...toWorld(lon,lat)}});
+const clear=(x,z)=>sites.every(t=>Math.hypot(t.x-x,t.z-z)>110);
+function holy(){for(const t of sites){t.d=Math.hypot(t.x-car.x,t.z-car.z);const y=t.d<6000?height(t.x,t.z):null;t.g.visible=y!==null;if(y!==null)t.g.position.set(t.x-car.x,y,t.z-car.z)}}
+let idx=0;$('temple').onclick=()=>{const t=sites[idx++%sites.length];wipe();Object.assign(car,{x:t.x,z:t.z+90,a:0,v:0})};
+
+// procedural city houses
+const windows=canvasTex(64,64,c=>{c.fillStyle='#fff';c.fillRect(0,0,64,64);for(let i=0;i<9;i++){const x=6+i%3*20,y=5+(i/3|0)*20;c.fillStyle='#6b4a2f';c.fillRect(x-1,y-1,12,15);c.fillStyle='#2b3a55';c.fillRect(x,y,10,13)}});
+// houses next to the jeep are hidden so it stays visible
+const hide=m=>{m.onBeforeCompile=h=>{h.vertexShader=h.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ntransformed*=step(18.,length((modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.)).xz));')};return m};
+const hm=o=>hide(new THREE.MeshStandardMaterial({roughness:.85,metalness:0,envMapIntensity:.3,...o}));
+const wall=hm({map:windows}),flatTop=hm({color:lin('#bbbbbb')});
+const block=(geo,mat)=>{const m=new THREE.InstancedMesh(geo,mat,900);m.setColorAt(0,new THREE.Color);m.count=0;m.frustumCulled=false;scene.add(m);trees.push(m);return m};
+const house=block(bx(1,1,1).translate(0,.5,0),[wall,wall,flatTop,flatTop,wall,wall]),roof=block(new THREE.ConeGeometry(.75,1,4).rotateY(Math.PI/4).translate(0,.5,0),hm({}));
+const paints=['#b5543b','#e8d8b0','#d98c6a','#9fc4c0','#e7b7a3','#f2efe6','#c9a15a','#a4523f'].map(lin),tiles2=['#a8472f','#8a3a2a','#6f7478'].map(lin);
+const towns=[...cities.map(c=>[c.lon,c.lat,c.n==='Kathmandu'?4500:c.n==='Pokhara'?2500:/Namche|Jomsom|Jumla/.test(c.n)?350:1300]),[85.325,27.673,1800],[85.428,27.672,900]].map(([lon,lat,r])=>({...toWorld(lon,lat),r}));
+function rgb(x,z){green(x,z);const s=M/32768,fx=x/s,fz=z/s,m=masks[(fx|0)+'/'+(fz|0)];if(!m.d)return null;const i=(((fz%1)*256|0)*256+((fx%1)*256|0))*4;return m.d.subarray(i,i+3)}
+function place(m,col){m.setMatrixAt(m.count,dummy.matrix);m.setColorAt(m.count++,col)}
+function city(){
+  const near=towns.filter(c=>Math.hypot(c.x-car.x,c.z-car.z)<c.r+R);if(!near.length)return;
+  const G=18,cx=Math.round(car.x/G),cz=Math.round(car.z/G),n=R/G|0;
+  for(let a=-n;a<=n;a++)for(let b=-n;b<=n;b++){
+    const i=cx+a,j=cz+b;if(i%5===0||j%4===0||house.count>=900)continue; // streets
+    const x=i*G+rnd(i,j,6)*3,z=j*G+rnd(i,j,7)*3;
+    if(Math.hypot(x-car.x,z-car.z)>R||!near.some(c=>Math.hypot(c.x-x,c.z-z)<c.r)||!clear(x,z))continue;
+    const q=rgb(x,z);if(!q||q[2]>q[0]+8||(q[1]>q[0]&&q[1]>q[2]&&q[0]+q[1]+q[2]<330))continue; // not water or forest
+    const y=height(x,z);if(y===null)continue;
+    const w=10+rnd(i,j,8)*5,dp=10+rnd(i,j,9)*5,h=6+rnd(i,j,10)**2*13;
+    dummy.position.set(x-anchor.x,y-1,z-anchor.z);dummy.rotation.y=(rnd(i,j,11)-.5)*.2;dummy.scale.set(w,h,dp);dummy.updateMatrix();
+    place(house,paints[rnd(i,j,12)*paints.length|0]);
+    if(rnd(i,j,13)<.35){dummy.position.y+=h;dummy.scale.y=3;dummy.updateMatrix();place(roof,tiles2[rnd(i,j,14)*3|0])}
+  }
+}
+function foliage(){
+  const fast=Math.abs(car.v)>100;trees.forEach(m=>m.visible=!fast);if(fast)return;
+  if(!anchor||Math.hypot(car.x-anchor.x,car.z-anchor.z)>50||(tick%30==0&&(dirty||!trunk.count)))plant();
+  trees.forEach(m=>m.position.set(anchor.x-car.x,0,anchor.z-car.z));
+}
+
+const x0=lon2x(79.9,8),x1=lon2x(88.35,8),y0=lat2y(30.6,8),y1=lat2y(26.2,8);
+const base=document.createElement('canvas'),big=$('big'),mini=$('mini');
+base.width=big.width=(x1-x0)*256;base.height=big.height=(y1-y0)*256;mini.width=280;mini.height=280*base.height/base.width;
+for(let x=Math.floor(x0);x<=x1;x++)for(let y=Math.floor(y0);y<=y1;y++)load(SAT(8,x,y)).then(im=>base.getContext('2d').drawImage(im,(x-x0)*256,(y-y0)*256)).catch(fail);
+const px=(lon,lat)=>[(lon2x(lon,8)-x0)*256,(lat2y(lat,8)-y0)*256];
+function drawMap(cv,labels){
+  const c=cv.getContext('2d'),s=cv.width/base.width;c.drawImage(base,0,0,cv.width,cv.height);
+  c.strokeStyle='#ffd21f';c.lineWidth=2;c.beginPath();border.forEach(p=>{const[a,b]=px(...p);c.lineTo(a*s,b*s)});c.closePath();c.stroke();
+  const dot=(lon,lat,col,r)=>{const[a,b]=px(lon,lat);c.fillStyle=col;c.beginPath();c.arc(a*s,b*s,r,0,7);c.fill();return[a*s,b*s]};
+  if(labels){c.font='bold 22px system-ui';c.textAlign='center';c.lineWidth=4;c.strokeStyle='#000';
+    for(const k of cities){const[a,b]=dot(k.lon,k.lat,'#fff',5);c.strokeText(k.n,a,b-9);c.fillText(k.n,a,b-9)}}
+  dot(dest.lon,dest.lat,'#ffd21f',7);dot(...lonlat(car.x,car.z),'#ff1f3d',7);
+}
+let dest=cities[1],trips=0,note='',noteT=0;
+mini.onclick=()=>{$('full').hidden=false;car.v=0;for(const k in keys)keys[k]=false;drawMap(big,true)};
+$('close').onclick=()=>$('full').hidden=true;
+big.onclick=e=>{
+  const k=big.width/big.clientWidth,lon=x2lon(x0+e.offsetX*k/256,8),lat=y2lat(y0+e.offsetY*k/256,8);
+  if(!inside(lon,lat))return;wipe();Object.assign(car,toWorld(lon,lat),{v:0});$('full').hidden=true;
+};
+document.querySelectorAll('button[data-k]').forEach(b=>{const set=v=>keys[b.dataset.k]=v;
+  b.onpointerdown=e=>{e.preventDefault();set(true)};b.onpointerup=b.onpointercancel=b.onpointerleave=()=>set(false);b.oncontextmenu=e=>e.preventDefault()});
+const KM={ArrowUp:'g',w:'g',ArrowDown:'b',s:'b',ArrowLeft:'l',a:'l',ArrowRight:'r',d:'r'};
+onkeydown=e=>{if(KM[e.key]){keys[KM[e.key]]=true;e.preventDefault()}if(e.key=='m')$('full').hidden?mini.onclick():$('close').onclick()};
+onkeyup=e=>{if(KM[e.key])keys[KM[e.key]]=false};
+
+// low sun for god rays
+const SUN=new THREE.Vector3(-.25,.32,-.9).normalize();
+// metallic flakes under the clear coat
+paint.onBeforeCompile=h=>{h.vertexShader='varying vec3 vF;\n'+h.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvF=position;');
+  h.fragmentShader='varying vec3 vF;\n'+h.fragmentShader.replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\nvec3 fc=floor(vF*110.);normal=normalize(normal+.6*(fract(sin(vec3(dot(fc,vec3(12.9,78.2,37.7)),dot(fc,vec3(39.3,11.1,83.1)),dot(fc,vec3(73.1,52.2,9.1))))*43758.5)-.5));')};
+// real-time reflections
+const cubeRT=new THREE.WebGLCubeRenderTarget(128,{generateMipmaps:true,minFilter:THREE.LinearMipmapLinearFilter}),cube=new THREE.CubeCamera(1,60000,cubeRT);scene.add(cube);
+for(const m of[paint,white,glass,chrome])m.envMap=cubeRT.texture;
+// parallax occlusion mapping: recessed house windows
+const hideFn=wall.onBeforeCompile;
+wall.onBeforeCompile=h=>{hideFn(h);h.fragmentShader=h.fragmentShader.replace('#include <map_fragment>',`
+  vec3 pp=-vViewPosition,d1=dFdx(pp),d2=dFdy(pp);vec2 u1=dFdx(vUv),u2=dFdy(vUv);vec3 pn=normalize(cross(d1,d2));
+  vec3 a2=cross(d2,pn),a1=cross(pn,d1),pT=a2*u1.x+a1*u2.x,pB=a2*u1.y+a1*u2.y;float iv=inversesqrt(max(dot(pT,pT),dot(pB,pB)));
+  vec3 V=normalize(vViewPosition),vt=vec3(dot(V,pT*iv),dot(V,pB*iv),dot(V,pn));
+  vec2 st=vt.xy/max(vt.z,.35)*.08/12.,q=vUv;float dp=0.;
+  for(int i=0;i<12;i++){if(dp>=1.-texture2D(map,q).g)break;q-=st;dp+=1./12.;}
+  diffuseColor*=mapTexelToLinear(texture2D(map,q));`)};
+// exhaust smoke (soft sprites)
+const puffTex=canvasTex(64,64,c=>{for(let i=0;i<14;i++){const x=20+Math.random()*24,y=20+Math.random()*24,g=c.createRadialGradient(x,y,0,x,y,18);g.addColorStop(0,'rgba(255,255,255,.35)');g.addColorStop(1,'rgba(255,255,255,0)');c.fillStyle=g;c.fillRect(0,0,64,64)}});
+const puffs=[...Array(40)].map(()=>{const m=new THREE.Sprite(new THREE.SpriteMaterial({map:puffTex,depthWrite:false,opacity:0}));m.life=1;scene.add(m);return m});
+let pi=0;
+function smoke(dt){
+  if((keys.g||Math.abs(car.v)>2)&&tick%3==0){const m=puffs[pi++%40];m.life=0;m.wx=car.x-Math.sin(car.a)*2.6;m.wz=car.z+Math.cos(car.a)*2.6;m.wy=car.y+.7}
+  for(const m of puffs){m.life+=dt*.9;m.material.opacity=Math.max(0,1-m.life)*.4;m.visible=m.life<1;if(m.visible){m.position.set(m.wx-car.x,m.wy+m.life*2,m.wz-car.z);m.scale.setScalar(.6+m.life*3.5)}}
+}
+// god rays and speed blur
+scene.background=null;ren.setClearColor('#9fc3e8',0);
+const rt=new (ren.capabilities.isWebGL2?THREE.WebGLMultisampleRenderTarget:THREE.WebGLRenderTarget)(1,1);rt.texture.encoding=THREE.sRGBEncoding;
+const post=new THREE.ShaderMaterial({depthTest:false,uniforms:{t:{value:rt.texture},s:{value:new THREE.Vector2},k:{value:0},v:{value:0}},
+  vertexShader:'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}',
+  fragmentShader:`uniform sampler2D t;uniform vec2 s;uniform float k,v;varying vec2 u;
+  vec3 g(vec2 p){vec4 q=texture2D(t,p);return q.rgb+(1.-q.a)*vec3(.62,.765,.91);}
+  void main(){vec3 c=vec3(0.);for(int i=0;i<6;i++)c+=g(u-(u-.5)*float(i)/5.*v*length(u-.5));c/=6.;
+    float r=0.;vec2 p=u,d=(s-u)/32.;for(int i=0;i<32;i++){p+=d;r+=(1.-texture2D(t,p).a)*max(0.,1.-length(p-s)*4.);}
+    c+=vec3(1.,.82,.5)*k*(r/16.+(1.-texture2D(t,u).a)*smoothstep(.06,.01,length((u-s)*vec2(.5,1.))));
+    gl_FragColor=vec4(c,1.);}`});
+const quad=new THREE.Scene,quadCam=new THREE.OrthographicCamera(-1,1,1,-1,0,1);quad.add(new THREE.Mesh(new THREE.PlaneGeometry(2,2),post));
+const size2=new THREE.Vector2,sp=new THREE.Vector3;
+function render(){
+  if(tick%4==0){jeep.visible=false;cube.position.set(0,car.y+1.5,0);ren.setClearAlpha(1);ren.shadowMap.autoUpdate=false;cube.update(ren,scene);ren.shadowMap.autoUpdate=true;ren.setClearAlpha(0);jeep.visible=true}
+  ren.getDrawingBufferSize(size2);if(rt.width!==size2.x||rt.height!==size2.y)rt.setSize(size2.x,size2.y);
+  cam.updateMatrixWorld();const facing=cam.getWorldDirection(sp).dot(SUN)>0;
+  sp.copy(SUN).multiplyScalar(1000).add(cam.position).project(cam);
+  post.uniforms.s.value.set(sp.x*.5+.5,sp.y*.5+.5);post.uniforms.k.value=facing?Math.max(0,1-Math.hypot(sp.x,sp.y)*.45):0;
+  post.uniforms.v.value=Math.min(.1,Math.abs(car.v)/700);
+  ren.setRenderTarget(rt);ren.render(scene,cam);ren.setRenderTarget(null);ren.render(quad,quadCam);
+}
+let last=0,tick=0,turbo=false;
+$('turbo').onclick=()=>{turbo=!turbo;$('turbo').textContent=turbo?'Turbo on':'Turbo'};
+function frame(now){
+  requestAnimationFrame(frame);
+  const dt=Math.min(.05,(now-last)/1000);last=now;
+  if(!$('full').hidden)return;
+  const s12=M/4096;dem(12,Math.floor(car.x/s12),Math.floor(car.z/s12));
+  stream();
+  const ready=height(car.x,car.z)!==null,top=turbo?1000:42;
+  if(keys.g)car.v+=(turbo?200:7)*dt;else if(keys.b)car.v-=(turbo?500:18)*dt;else car.v*=1-.3*dt;
+  car.v=Math.max(-10,Math.min(top,car.v));
+  car.a+=((keys.r?1:0)-(keys.l?1:0))*1.3*dt*Math.max(-1,Math.min(1,car.v/8));
+  const fx=Math.sin(car.a),fz=-Math.cos(car.a),step=ready?car.v*dt:0,nx=car.x+fx*step,nz=car.z+fz*step;
+  if(inside(...lonlat(nx,nz))){car.x=nx;car.z=nz}else{car.v*=-.4;note='That’s the border. Turn back.';noteT=3}
+  const h=height(car.x,car.z),hf=height(car.x+fx*3,car.z+fz*3),hb=height(car.x-fx*3,car.z-fz*3);
+  if(h!==null)car.y=h;
+  jeep.position.set(0,car.y+.1,0);sun.position.set(SUN.x*50,car.y+SUN.y*50,SUN.z*50);sun.target.position.set(0,car.y,0);
+  jeep.rotation.set(hf!==null&&hb!==null?Math.atan2(hf-hb,6):0,-car.a,0);
+  cam.position.set(-fx*14,Math.max(car.y+5,(height(car.x-fx*14,car.z-fz*14)||0)+2),-fz*14);
+  cam.lookAt(fx*8,car.y+1,fz*8);
+  for(const t of leaves.values())if(t.mesh)t.mesh.position.set(t.x-car.x,0,t.z-car.z);
+  foliage();holy();
+  const[lon,lat]=lonlat(car.x,car.z),dlon=dest.lon-lon,dlat=dest.lat-lat;
+  const km=Math.hypot(dlon*98,dlat*111),turn=Math.atan2(dlon*98,dlat*111)-car.a;
+  if(km<1){trips++;note='Arrived in '+dest.n+'!';noteT=4;const o=cities.filter(c=>c!==dest);dest=o[Math.random()*o.length|0]}
+  noteT-=dt;
+  if(++tick%10==0){
+    $('info').innerHTML=`<b>Go to ${dest.n}</b> <span style="display:inline-block;color:#ffd21f;font-size:22px;transform:rotate(${turn}rad)">⬆</span><br>${km.toFixed(1)} km away<br>${Math.round(Math.abs(car.v)*3.6)} km/h<br>Altitude ${Math.round(car.y).toLocaleString('en')} m<br>Trips ${trips}${sites.filter(t=>t.d<300).map(t=>'<br>🛕 '+t.name).join('')}${noteT>0?'<br><b>'+note+'</b>':''}`;
+    drawMap(mini);
+  }
+  smoke(dt);render();
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
