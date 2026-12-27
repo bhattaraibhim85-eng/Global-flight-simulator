@@ -1,0 +1,1624 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<title>Open Skies — Flight Simulator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.127.0/Build/Cesium/Widgets/widgets.css" />
+<style>
+:root {
+  --font-display: 'Barlow Condensed', sans-serif;
+  --font-body: 'Barlow', sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+  --c-text: #eef3f6;
+  --c-muted: #9fb0bb;
+  --c-panel: rgba(8, 14, 20, 0.55);
+  --c-border: rgba(255, 255, 255, 0.14);
+  --c-accent: #5ee3b4;
+  --c-sky: #8fd3ff;
+  --c-warn: #ffb547;
+  --c-danger: #ff5468;
+  --r: 10px;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #0b1218; color: var(--c-text); font-family: var(--font-body); -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; touch-action: none; }
+#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+.hidden { display: none !important; }
+
+.panel { background: var(--c-panel); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid var(--c-border); border-radius: var(--r); }
+
+#debug { position: fixed; top: 6px; left: 6px; z-index: 50; font: 11px/1.4 var(--font-mono); color: #7dffb0; background: rgba(0,0,0,.45); padding: 4px 8px; border-radius: 6px; pointer-events: none; white-space: pre; }
+
+/* HUD */
+#hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
+#hud [data-interactive] { pointer-events: auto; }
+.hud-top { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); }
+.hdg-tape canvas { width: 360px; height: 44px; display: block; }
+.hud-left, .hud-right { position: absolute; top: 50%; transform: translateY(-60%); width: 124px; padding: 10px 10px; text-align: center; }
+.hud-left { left: 16px; } .hud-right { right: 16px; }
+.lbl { font: 600 12px var(--font-display); letter-spacing: .14em; color: var(--c-muted); }
+.big { font: 700 30px/1.05 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--c-accent); margin-top: 2px; }
+.unit { font: 600 11px var(--font-display); letter-spacing: .12em; color: var(--c-muted); margin-bottom: 6px; }
+.sub { display: flex; justify-content: space-between; font: 500 12px var(--font-mono); color: var(--c-text); padding-top: 3px; border-top: 1px solid rgba(255,255,255,.07); }
+.sub span:first-child { color: var(--c-muted); }
+
+.hud-bottom { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; align-items: flex-end; }
+.inst { padding: 6px; }
+.inst canvas { width: 150px; height: 150px; display: block; }
+.sys { padding: 10px 12px; width: 230px; font: 500 12px var(--font-mono); }
+.sys .row { display: flex; align-items: center; gap: 8px; height: 26px; }
+.sys .row span { color: var(--c-muted); width: 44px; font-family: var(--font-display); font-weight: 600; letter-spacing: .1em; }
+.sys .row b { font-weight: 700; min-width: 48px; text-align: right; font-variant-numeric: tabular-nums; }
+.bar { flex: 1; height: 6px; background: rgba(255,255,255,.12); border-radius: 3px; overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; background: var(--c-accent); }
+#hRpmBar { background: var(--c-sky); }
+
+.minimap { position: absolute; right: 16px; bottom: 14px; padding: 6px; }
+.minimap canvas { width: 140px; height: 140px; display: block; border-radius: 50%; }
+
+.warn { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); font: 700 22px var(--font-display); letter-spacing: .2em; color: var(--c-danger); padding: 4px 18px; border: 2px solid var(--c-danger); border-radius: 6px; background: rgba(40,0,6,.5); display: none; animation: blink .5s steps(2) infinite; }
+.warn.amber { color: var(--c-warn); border-color: var(--c-warn); background: rgba(40,24,0,.5); }
+@keyframes blink { 50% { opacity: .35; } }
+.toast { position: absolute; top: 110px; left: 50%; transform: translateX(-50%); font: 600 16px var(--font-display); letter-spacing: .08em; color: var(--c-text); background: var(--c-panel); border: 1px solid var(--c-border); padding: 6px 14px; border-radius: 6px; opacity: 0; transition: opacity .3s; }
+.toast.show { opacity: 1; }
+.icon-btn { position: absolute; top: 10px; right: 12px; width: 44px; height: 44px; border-radius: 10px; border: 1px solid var(--c-border); background: var(--c-panel); color: var(--c-text); font: 700 14px var(--font-mono); cursor: pointer; }
+
+/* Screens */
+.screen { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; padding: 20px; }
+#title { background: linear-gradient(90deg, rgba(5,10,16,.85) 0%, rgba(5,10,16,.55) 45%, rgba(5,10,16,0) 80%); justify-content: flex-start; padding-left: clamp(20px, 7vw, 110px); }
+.title-inner { max-width: 520px; }
+.eyebrow { font: 600 13px var(--font-display); letter-spacing: .3em; text-transform: uppercase; color: var(--c-accent); }
+h1 { font: 700 clamp(56px, 10vw, 112px)/.9 var(--font-display); letter-spacing: .02em; margin: 8px 0 14px; }
+.tag { font-size: 17px; line-height: 1.5; color: #cfdae1; max-width: 44ch; }
+.actions { display: flex; gap: 10px; margin-top: 24px; flex-wrap: wrap; }
+.actions.col { flex-direction: column; }
+.btn { font: 600 16px var(--font-display); letter-spacing: .1em; text-transform: uppercase; padding: 13px 22px; min-height: 48px; border-radius: 8px; border: 1px solid var(--c-border); background: rgba(255,255,255,.06); color: var(--c-text); cursor: pointer; transition: background .18s, transform .18s; }
+.btn:hover { background: rgba(255,255,255,.14); }
+.btn.primary { background: var(--c-accent); color: #04140e; border-color: transparent; }
+.btn.primary:hover { background: #7cf0c6; }
+.btn:disabled { opacity: .45; cursor: wait; }
+.opts { display: flex; gap: 18px; margin-top: 18px; align-items: center; flex-wrap: wrap; font-size: 15px; color: var(--c-muted); }
+.opts select { margin-left: 8px; font: 500 15px var(--font-body); background: rgba(0,0,0,.4); color: var(--c-text); border: 1px solid var(--c-border); border-radius: 6px; padding: 6px 8px; }
+.chk { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.chk input { width: 18px; height: 18px; accent-color: var(--c-accent); }
+.controls { margin-top: 26px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; font-size: 14px; color: var(--c-muted); }
+.controls b { color: var(--c-text); font-family: var(--font-mono); font-size: 13px; }
+.controls .mob { grid-column: 1 / -1; }
+.loading { margin-top: 18px; font: 500 13px var(--font-mono); color: var(--c-sky); }
+
+#pause, #crash { background: rgba(4,8,12,.5); }
+.menu { padding: 24px; width: min(360px, 100%); }
+.menu h2 { font: 700 34px var(--font-display); letter-spacing: .04em; margin-bottom: 14px; }
+.menu p { color: #cfdae1; margin-bottom: 4px; }
+.menu label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--c-muted); margin: 10px 0; }
+.menu label.chk { flex-direction: row; }
+.menu input[type=range] { accent-color: var(--c-accent); width: 100%; }
+#crashTitle { color: var(--c-danger); }
+
+/* Touch */
+#touch { position: fixed; inset: 0; z-index: 12; pointer-events: none; }
+.stick { position: absolute; left: 22px; bottom: 22px; width: 150px; height: 150px; border-radius: 50%; background: rgba(8,14,20,.35); border: 1px solid var(--c-border); pointer-events: auto; touch-action: none; }
+.stick-hint { position: absolute; bottom: -18px; width: 100%; text-align: center; font: 600 10px var(--font-display); letter-spacing: .14em; color: var(--c-muted); }
+.knob { position: absolute; left: 50%; top: 50%; width: 62px; height: 62px; margin: -31px 0 0 -31px; border-radius: 50%; background: rgba(94,227,180,.35); border: 2px solid var(--c-accent); }
+.throttle { position: absolute; right: 22px; bottom: 22px; width: 64px; height: 170px; border-radius: 12px; background: rgba(8,14,20,.35); border: 1px solid var(--c-border); pointer-events: auto; touch-action: none; overflow: visible; }
+.throttle span { position: absolute; bottom: -18px; width: 100%; text-align: center; font: 600 10px var(--font-display); letter-spacing: .1em; color: var(--c-muted); }
+.thr-fill { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: rgba(94,227,180,.22); border-radius: 0 0 12px 12px; }
+.thr-handle { position: absolute; left: 6px; right: 6px; height: 14px; bottom: 0; background: var(--c-accent); border-radius: 4px; }
+.tbtns { position: absolute; right: 100px; bottom: 22px; display: grid; grid-template-columns: repeat(2, 70px); gap: 8px; pointer-events: auto; }
+.tbtns button { height: 44px; border-radius: 8px; border: 1px solid var(--c-border); background: rgba(8,14,20,.5); color: var(--c-text); font: 600 12px var(--font-display); letter-spacing: .08em; touch-action: none; }
+.tbtns button.on { background: rgba(94,227,180,.3); border-color: var(--c-accent); }
+.tbtns button[data-act=cam] { grid-column: 1 / -1; }
+
+body.touch .hud-bottom { bottom: auto; top: 62px; left: 50%; transform: translateX(-50%) scale(.72); transform-origin: top center; }
+body.touch .minimap { bottom: auto; top: 62px; right: 8px; transform: scale(.7); transform-origin: top right; }
+body.touch .hud-left, body.touch .hud-right { transform: translateY(-50%) scale(.8); width: 100px; }
+body.touch .hud-left { left: 4px; transform-origin: left center; } body.touch .hud-right { right: 4px; transform-origin: right center; }
+body.touch .warn { top: 230px; }
+body.touch .toast { top: 280px; }
+
+@media (max-width: 700px) {
+  .hdg-tape canvas { width: 240px; height: 30px; }
+  .controls { display: none; }
+  #title { background: linear-gradient(0deg, rgba(5,10,16,.9) 0%, rgba(5,10,16,.4) 70%, rgba(5,10,16,.1) 100%); align-items: flex-end; padding: 22px; }
+  .tag { font-size: 15px; }
+  body.touch .hud-bottom { display: none; }
+}
+@media (max-height: 500px) {
+  body.touch .hud-bottom { display: none; }
+  body.touch .warn { top: 50px; }
+  .controls { display: none; }
+  #title { align-items: center; }
+  h1 { font-size: 54px; }
+  .tag { font-size: 14px; }
+  .actions { margin-top: 12px; }
+}
+@media (max-height: 500px) {
+  body.touch .hud-left, body.touch .hud-right { top: 58px; transform: scale(.68); width: 104px; }
+  body.touch .hud-left { left: 8px; transform-origin: top left; }
+  body.touch .hud-right { right: 64px; transform-origin: top right; }
+  body.touch .minimap { display: none; }
+  body.touch .throttle { height: 140px; }
+  body.touch .stick { width: 130px; height: 130px; }
+}
+
+/* Real world layer + new glass UI */
+#globe { position: fixed; inset: 0; }
+#game { background: transparent; }
+#credits { position: fixed; left: 4px; bottom: env(safe-area-inset-bottom, 0px); z-index: 40; font-size: 9px; color: #fff; }
+.minimap { display: none; }
+.panel { background: rgba(10, 18, 32, .42); border: 1px solid rgba(255,255,255,.18); border-radius: 18px; backdrop-filter: blur(14px); box-shadow: 0 8px 30px rgba(0,0,0,.25); }
+#title { background: linear-gradient(100deg, rgba(5,10,22,.9), rgba(5,10,22,.25)); overflow-y: auto; }
+.btn { border-radius: 999px; }
+.btn.primary { background: linear-gradient(135deg, #38bdf8, #5ee3b4); color: #041019; border: 0; }
+.btn:disabled { opacity: .4; }
+.world { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.world select, .world input { padding: 10px 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,.3); background: #0b1626; color: #fff; }
+.tbtns button { border-radius: 999px; }
+
+</style>
+<script>window.CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.127.0/Build/Cesium/';</script>
+<script src="https://cdn.jsdelivr.net/npm/cesium@1.127.0/Build/Cesium/Cesium.js"></script>
+<link rel="icon" href="data:," />
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="globe"></div>
+<canvas id="game"></canvas>
+<div id="credits"></div>
+
+<div id="debug"></div>
+
+<!-- HUD -->
+<div id="hud" class="hidden">
+  <div class="hud-top">
+    <div class="hdg-tape"><canvas id="hdgTape" width="360" height="44"></canvas></div>
+  </div>
+
+  <div class="hud-left panel">
+    <div class="lbl">IAS</div>
+    <div class="big" id="hSpd">0</div>
+    <div class="unit">KT</div>
+    <div class="sub"><span>GS</span><span id="hGs">0</span></div>
+    <div class="sub"><span>AOA</span><span id="hAoa">0°</span></div>
+  </div>
+
+  <div class="hud-right panel">
+    <div class="lbl">ALT</div>
+    <div class="big" id="hAlt">0</div>
+    <div class="unit">FT MSL</div>
+    <div class="sub"><span>VS</span><span id="hVs">0</span></div>
+    <div class="sub"><span>AGL</span><span id="hAgl">0</span></div>
+  </div>
+
+  <div class="hud-bottom">
+    <div class="panel inst">
+      <canvas id="adi" width="200" height="200"></canvas>
+    </div>
+    <div class="panel sys">
+      <div class="row"><span>THR</span><div class="bar"><i id="hThrBar"></i></div><b id="hThr">0%</b></div>
+      <div class="row"><span>RPM</span><div class="bar"><i id="hRpmBar"></i></div><b id="hRpm">0</b></div>
+      <div class="row"><span>FLAPS</span><b id="hFlaps">0°</b><span>BRK</span><b id="hBrk">OFF</b></div>
+      <div class="row"><span>CAM</span><b id="hCam">CHASE</b><span>G</span><b id="hG">1.0</b></div>
+    </div>
+  </div>
+
+  <div class="minimap panel"><canvas id="mini" width="160" height="160"></canvas></div>
+
+  <div id="warn" class="warn"></div>
+  <div id="toast" class="toast"></div>
+
+  <button id="pauseBtn" class="icon-btn" aria-label="Pause" data-interactive>II</button>
+</div>
+
+<!-- Touch controls -->
+<div id="touch" class="hidden">
+  <div id="stick" class="stick"><div class="knob" id="knob"></div><span class="stick-hint">PITCH / ROLL</span></div>
+  <div id="throttle" class="throttle"><div class="thr-fill" id="thrFill"></div><div class="thr-handle" id="thrHandle"></div><span>THROTTLE</span></div>
+  <div class="tbtns">
+    <button data-act="rudL">◀ RUD</button>
+    <button data-act="rudR">RUD ▶</button>
+    <button data-act="flaps">FLAPS</button>
+    <button data-act="brake">BRAKE</button>
+    <button data-act="cam">CAM</button>
+  </div>
+</div>
+
+<!-- Title -->
+<div id="title" class="screen">
+  <div class="title-inner">
+    <div class="eyebrow">Open-world flight simulator</div>
+    <h1>OPEN SKIES</h1>
+    <p class="tag">Real terrain, satellite imagery and real lift, drag and stall physics. Take off, explore and land anywhere flat enough.</p>
+    <div class="world">
+      <select id="place" aria-label="Airport"><option value="kathmandu">Kathmandu</option><option value="innsbruck">Innsbruck</option><option value="sanfrancisco">San Francisco</option></select>
+      <input id="token" type="password" placeholder="Cesium ion token" autocomplete="off" />
+      <button id="load" class="btn">Load world</button>
+    </div>
+    <div class="actions">
+      <button id="startRunway" class="btn primary">Start on runway</button>
+      <button id="startAir" class="btn">Start in the air</button>
+    </div>
+    <div class="opts">
+      <label>Graphics
+        <select id="quality">
+          <option value="low">Low</option>
+          <option value="med">Medium</option>
+          <option value="high">High</option>
+        </select>
+      </label>
+      <label class="chk"><input type="checkbox" id="invert" /> Invert pitch</label>
+    </div>
+    <div class="controls">
+      <div><b>W / S</b> pitch down / up</div>
+      <div><b>A / D</b> roll</div>
+      <div><b>Q / E</b> rudder · ground steering</div>
+      <div><b>Shift / Ctrl</b> throttle</div>
+      <div><b>F</b> flaps · <b>B</b> brakes · <b>T/G</b> trim</div>
+      <div><b>C</b> camera · <b>drag</b> look around</div>
+      <div><b>P / Esc</b> pause · <b>R</b> respawn</div>
+      <div class="mob">Phone: left stick flies, right slider is throttle</div>
+    </div>
+    <div class="loading" id="loading"></div>
+  </div>
+</div>
+
+<!-- Pause -->
+<div id="pause" class="screen hidden">
+  <div class="panel menu">
+    <h2>Paused</h2>
+    <label>Time of day <input type="range" id="tod" min="0" max="100" value="38" /></label>
+    <label>Clouds <input type="range" id="cloudAmt" min="0" max="100" value="60" /></label>
+    <label class="chk"><input type="checkbox" id="sound" checked /> Engine sound</label>
+    <label class="chk"><input type="checkbox" id="invert2" /> Invert pitch</label>
+    <div class="actions col">
+      <button id="resume" class="btn primary">Resume</button>
+      <button id="respawnRunway" class="btn">Respawn on runway</button>
+      <button id="respawnAir" class="btn">Respawn in the air</button>
+      
+    </div>
+  </div>
+</div>
+
+<!-- Crash -->
+<div id="crash" class="screen hidden">
+  <div class="panel menu">
+    <h2 id="crashTitle">Aircraft lost</h2>
+    <p id="crashMsg">Impact with terrain.</p>
+    <div class="actions col">
+      <button id="crashRunway" class="btn primary">Respawn on runway</button>
+      <button id="crashAir" class="btn">Respawn in the air</button>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+const { initWorld, worldHeight, syncWorld, PLACE, PLACE_ID } = (() => {
+// Real world layer: CesiumJS (Cesium ion terrain + imagery) drawn behind the three.js canvas.
+// Local metres: +x east, -z north, +y height above the ellipsoid.
+const PLACES = {
+  kathmandu: { name: 'Kathmandu', code: 'VNKT', lat: 27.6966, lon: 85.3591, hdg: 20 },
+  innsbruck: { name: 'Innsbruck', code: 'LOWI', lat: 47.2602, lon: 11.3439, hdg: 82 },
+  sanfrancisco: { name: 'San Francisco', code: 'KSFO', lat: 37.6213, lon: -122.379, hdg: 298 },
+};
+let saved = 'kathmandu';
+try { saved = localStorage.getItem('place') || saved; } catch {}
+const PLACE_ID = PLACES[saved] ? saved : 'kathmandu';
+const PLACE = PLACES[PLACE_ID];
+const M = 111320, K = Math.cos(PLACE.lat * Math.PI / 180);
+const lonOf = (x) => PLACE.lon + x / (M * K), latOf = (z) => PLACE.lat - z / M;
+let viewer, C, last = 0;
+const cache = new Map();
+
+async function initWorld(token) {
+  C = window.Cesium;
+  C.Ion.defaultAccessToken = token;
+  const terrainProvider = await C.createWorldTerrainAsync();
+  const [p] = await C.sampleTerrainMostDetailed(terrainProvider, [C.Cartographic.fromDegrees(PLACE.lon, PLACE.lat)]);
+  last = p.height;
+  viewer = new C.Viewer('globe', {
+    terrainProvider, useDefaultRenderLoop: false, animation: false, timeline: false, baseLayerPicker: false,
+    geocoder: false, homeButton: false, sceneModePicker: false, navigationHelpButton: false,
+    fullscreenButton: false, infoBox: false, selectionIndicator: false, creditContainer: 'credits',
+  });
+  viewer.scene.globe.maximumScreenSpaceError = 4;
+  return p.height;
+}
+
+function worldHeight(x, z) {
+  if (!viewer) return last;
+  const key = Math.round(x / 4) + ',' + Math.round(z / 4), now = performance.now();
+  const hit = cache.get(key);
+  if (hit && now - hit.t < 1000) return hit.h;
+  const h = viewer.scene.globe.getHeight(C.Cartographic.fromDegrees(lonOf(x), latOf(z)));
+  if (h !== undefined) last = h;
+  if (cache.size > 500) cache.clear();
+  cache.set(key, { h: last, t: now });
+  return last;
+}
+
+function syncWorld(camera) {
+  if (!viewer) return;
+  const p = camera.position;
+  const pos = C.Cartesian3.fromDegrees(lonOf(p.x), latOf(p.z), p.y);
+  const enu = C.Transforms.eastNorthUpToFixedFrame(pos);
+  const e = camera.matrixWorld.elements;
+  const vec = (x, y, z) => C.Matrix4.multiplyByPointAsVector(enu, new C.Cartesian3(x, -z, y), new C.Cartesian3());
+  camera.updateMatrixWorld();
+  viewer.camera.setView({ destination: pos, orientation: { direction: vec(-e[8], -e[9], -e[10]), up: vec(e[4], e[5], e[6]) } });
+  const v = camera.fov * Math.PI / 180;
+  viewer.camera.frustum.fov = camera.aspect > 1 ? 2 * Math.atan(Math.tan(v / 2) * camera.aspect) : v;
+  viewer.render();
+}
+
+return { initWorld, worldHeight, syncWorld, PLACE, PLACE_ID };
+})();
+import { Sky } from 'three/addons/objects/Sky.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+/* =========================================================
+   OPEN SKIES — open-world flight simulator
+   Coordinates: +X east, -Z north, +Y up. Units: metres, seconds.
+   ========================================================= */
+
+const $ = (id) => document.getElementById(id);
+const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+if (IS_TOUCH) document.body.classList.add('touch');
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const DEG = Math.PI / 180;
+
+/* ---------------- Noise ---------------- */
+const perm = new Uint8Array(512);
+(function seed(s) {
+  const p = new Uint8Array(256);
+  for (let i = 0; i < 256; i++) p[i] = i;
+  let r = s;
+  const rnd = () => ((r = (r * 1664525 + 1013904223) >>> 0) / 4294967296);
+  for (let i = 255; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [p[i], p[j]] = [p[j], p[i]]; }
+  for (let i = 0; i < 512; i++) perm[i] = p[i & 255];
+})(20261227);
+const G = [[1, 1], [-1, 1], [1, -1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1]];
+const F2 = 0.5 * (Math.sqrt(3) - 1), G2 = (3 - Math.sqrt(3)) / 6;
+function noise2(x, y) {
+  const s = (x + y) * F2;
+  const i = Math.floor(x + s), j = Math.floor(y + s);
+  const t = (i + j) * G2;
+  const x0 = x - (i - t), y0 = y - (j - t);
+  const i1 = x0 > y0 ? 1 : 0, j1 = 1 - i1;
+  const x1 = x0 - i1 + G2, y1 = y0 - j1 + G2, x2 = x0 - 1 + 2 * G2, y2 = y0 - 1 + 2 * G2;
+  const ii = i & 255, jj = j & 255;
+  let n = 0, tt, g;
+  tt = 0.5 - x0 * x0 - y0 * y0; if (tt > 0) { g = G[perm[ii + perm[jj]] & 7]; tt *= tt; n += tt * tt * (g[0] * x0 + g[1] * y0); }
+  tt = 0.5 - x1 * x1 - y1 * y1; if (tt > 0) { g = G[perm[ii + i1 + perm[jj + j1]] & 7]; tt *= tt; n += tt * tt * (g[0] * x1 + g[1] * y1); }
+  tt = 0.5 - x2 * x2 - y2 * y2; if (tt > 0) { g = G[perm[ii + 1 + perm[jj + 1]] & 7]; tt *= tt; n += tt * tt * (g[0] * x2 + g[1] * y2); }
+  return 70 * n;
+}
+function fbm(x, y, oct) {
+  let a = 1, f = 1, s = 0, n = 0;
+  for (let o = 0; o < oct; o++) { s += a * noise2(x * f, y * f); n += a; a *= 0.5; f *= 2.03; }
+  return s / n;
+}
+function ridged(x, y, oct) {
+  let a = 1, f = 1, s = 0, n = 0, w = 1;
+  for (let o = 0; o < oct; o++) {
+    let v = 1 - Math.abs(noise2(x * f + o * 17.1, y * f - o * 9.3));
+    v *= v; v *= w; w = clamp(v * 1.6, 0, 1);
+    s += a * v; n += a; a *= 0.5; f *= 2.1;
+  }
+  return s / n;
+}
+
+/* ---------------- World height ---------------- */
+function rawHeight(x, z) {
+  const c = fbm(x * 0.00003 + 11.3, z * 0.00003 - 7.1, 4);
+  const base = c * 650 + 90;
+  const mMask = smooth(-0.02, 0.42, c + 0.18 * noise2(x * 0.00009, z * 0.00009));
+  const r = ridged(x * 0.00016 + 3.7, z * 0.00016 + 1.2, 5);
+  let h = base + mMask * Math.pow(r, 2.0) * 2700;
+  h += fbm(x * 0.0011, z * 0.0011, 3) * 38 * (0.35 + mMask);
+  const d2 = (x * x + z * z) / (7000 * 7000);
+  h = lerp(h, Math.max(h, 140), Math.exp(-d2 * 2));
+  return h;
+}
+
+const AIRPORTS = [{ name: PLACE.name, code: PLACE.code, x: 0, z: 0, rot: -PLACE.hdg * Math.PI / 180 }];
+const RWY_LEN = 1600, RWY_W = 40;
+for (const a of AIRPORTS) {
+  a.cos = Math.cos(a.rot); a.sin = Math.sin(a.rot);
+  let e = 0, n = 0;
+  for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) { e += rawHeight(a.x + i * 250, a.z + j * 250); n++; }
+  a.elev = Math.max(e / n, 25);
+  a.hw = 160; a.hl = 1050;
+}
+// local (lx,lz) to world
+function apToWorld(a, lx, lz) { return { x: a.x + lx * a.cos + lz * a.sin, z: a.z - lx * a.sin + lz * a.cos }; }
+function worldToAp(a, x, z) { const dx = x - a.x, dz = z - a.z; return { lx: dx * a.cos - dz * a.sin, lz: dx * a.sin + dz * a.cos }; }
+
+function height(x, z) { return worldHeight(x, z); }
+function groundNormalY(x, z) {
+  const e = 3;
+  const hx = height(x + e, z) - height(x - e, z), hz = height(x, z + e) - height(x, z - e);
+  return 1 / Math.sqrt(1 + (hx / (2 * e)) ** 2 + (hz / (2 * e)) ** 2);
+}
+
+/* ---------------- Renderer / scene ---------------- */
+const QUALITY = {
+  low: { radius: 3, pr: 1, shadows: 0, treeR: 1, clouds: 80 },
+  med: { radius: 5, pr: 1.5, shadows: 1024, treeR: 2, clouds: 130 },
+  high: { radius: 7, pr: 2, shadows: 2048, treeR: 2, clouds: 170 },
+};
+let qName = IS_TOUCH ? 'low' : 'med';
+$('quality').value = qName;
+let Q = QUALITY[qName];
+
+const canvas = $('game');
+const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, Q.pr));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.62;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.25, 140000);
+scene.fog = new THREE.FogExp2(0xb8cfe0, 0.00005);
+
+const sky = new Sky();
+sky.scale.setScalar(120000);
+scene.add(sky);
+const skyU = sky.material.uniforms;
+skyU.turbidity.value = 5.5; skyU.rayleigh.value = 1.4; skyU.mieCoefficient.value = 0.004; skyU.mieDirectionalG.value = 0.86;
+
+const envScene = new THREE.Scene();
+const envSky = new Sky(); envSky.scale.setScalar(1000); envScene.add(envSky);
+const pmrem = new THREE.PMREMGenerator(renderer);
+let envRT = null;
+
+const sun = new THREE.DirectionalLight(0xffffff, 3);
+sun.castShadow = Q.shadows > 0;
+sun.shadow.mapSize.set(Math.max(Q.shadows, 512), Math.max(Q.shadows, 512));
+const sc = sun.shadow.camera; sc.left = -40; sc.right = 40; sc.top = 40; sc.bottom = -40; sc.near = 1; sc.far = 800;
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.4;
+scene.add(sun, sun.target);
+const hemi = new THREE.HemisphereLight(0xbfd8ff, 0x3a4a2a, 0.8);
+scene.add(hemi);
+const sunDir = new THREE.Vector3();
+
+let todValue = 0.38;
+function setTimeOfDay(t) {
+  todValue = t;
+  const elev = Math.sin(Math.PI * t) * 64 - 5;
+  const az = 95 + t * 170;
+  const phi = (90 - elev) * DEG, theta = az * DEG;
+  sunDir.setFromSphericalCoords(1, phi, theta);
+  skyU.sunPosition.value.copy(sunDir);
+  envSky.material.uniforms.sunPosition.value.copy(sunDir);
+  for (const k of ['turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG']) envSky.material.uniforms[k].value = skyU[k].value;
+  const day = smooth(-5, 10, elev);
+  const golden = 1 - smooth(2, 26, elev);
+  sun.intensity = 3.4 * day;
+  sun.color.setRGB(1, lerp(0.97, 0.62, golden), lerp(0.92, 0.38, golden));
+  hemi.intensity = 0.15 + 0.75 * day;
+  const fog = new THREE.Color().setRGB(0.66, 0.76, 0.86);
+  fog.lerp(new THREE.Color().setRGB(0.86, 0.62, 0.46), golden * 0.8);
+  fog.lerp(new THREE.Color().setRGB(0.04, 0.06, 0.1), 1 - day);
+  scene.fog.color.copy(fog);
+  hemi.color.copy(fog).lerp(new THREE.Color(0x9ec4ff), 0.4);
+  if (cloudMat) {
+    cloudMat.uniforms.uLit.value.setRGB(1, lerp(1, 0.78, golden), lerp(1, 0.62, golden)).multiplyScalar(0.15 + 0.85 * day);
+    cloudMat.uniforms.uShade.value.copy(fog).multiplyScalar(0.72);
+    cloudMat.uniforms.uFog.value.copy(fog);
+  }
+  if (lightsMat) lightsMat.opacity = 1 - day * 0.85;
+  if (envRT) envRT.dispose();
+  envRT = pmrem.fromScene(envScene, 0, 1, 2000);
+  scene.environment = envRT.texture;
+  scene.environmentIntensity = 0.25 + 0.75 * day;
+}
+
+/* ---------------- Terrain ---------------- */
+const CH = 2000, SEG = 56, N = SEG + 1, STEP = CH / SEG;
+const terrainIndex = (() => {
+  const idx = [];
+  for (let j = 0; j < SEG; j++) for (let i = 0; i < SEG; i++) {
+    const a = j * N + i, b = a + 1, c = a + N, d = c + 1;
+    idx.push(a, c, b, b, c, d);
+  }
+  return idx;
+})();
+
+const terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0 });
+terrainMat.onBeforeCompile = (sh) => {
+  sh.vertexShader = sh.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vWP;')
+    .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWP = (modelMatrix * vec4(transformed,1.0)).xyz;');
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', `#include <common>
+varying vec3 vWP;
+float h21(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
+float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+  return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }`)
+    .replace('#include <color_fragment>', `#include <color_fragment>
+{
+  float dist = length(vWP - cameraPosition);
+  float n1 = vn(vWP.xz*0.012)*0.6 + vn(vWP.xz*0.05)*0.4;
+  float n2 = vn(vWP.xz*0.35);
+  float fade = 1.0 - smoothstep(300.0, 2500.0, dist);
+  float fade2 = 1.0 - smoothstep(60.0, 400.0, dist);
+  diffuseColor.rgb *= mix(1.0, 0.8 + 0.4*n1, 0.35 + 0.65*fade);
+  diffuseColor.rgb *= mix(1.0, 0.85 + 0.3*n2, fade2);
+}`);
+};
+
+const C = {
+  sand: new THREE.Color(0.62, 0.56, 0.4), grass1: new THREE.Color(0.2, 0.3, 0.1), grass2: new THREE.Color(0.33, 0.38, 0.16),
+  forest: new THREE.Color(0.1, 0.18, 0.07), rock: new THREE.Color(0.36, 0.34, 0.32), rock2: new THREE.Color(0.48, 0.44, 0.39),
+  snow: new THREE.Color(0.93, 0.95, 0.98), mud: new THREE.Color(0.32, 0.3, 0.22), dry: new THREE.Color(0.45, 0.42, 0.25),
+};
+const tmpC = new THREE.Color(), tmpC2 = new THREE.Color();
+
+function terrainColor(x, z, h, ny, out) {
+  const n = noise2(x * 0.0025, z * 0.0025), n2 = noise2(x * 0.0004 + 5, z * 0.0004 - 3);
+  if (h < 0.5) { out.copy(C.mud).lerp(C.sand, smooth(-30, 0, h)); return out; }
+  if (h < 6 + n * 3) { out.copy(C.sand); return out; }
+  out.copy(C.grass1).lerp(C.grass2, clamp(0.5 + n * 0.6, 0, 1));
+  out.lerp(C.dry, clamp(n2 * 0.8, 0, 0.6));
+  const forest = smooth(0.05, 0.35, noise2(x * 0.0012 + 40, z * 0.0012));
+  out.lerp(C.forest, forest * smooth(1300, 700, h) * 0.75);
+  const rockAmt = Math.max(smooth(0.9, 0.72, ny), smooth(1250, 1700, h + n * 150));
+  tmpC2.copy(C.rock).lerp(C.rock2, clamp(0.5 + n, 0, 1));
+  out.lerp(tmpC2, rockAmt);
+  const snowAmt = smooth(1750, 2050, h + n * 180) * smooth(0.62, 0.8, ny);
+  out.lerp(C.snow, snowAmt);
+  return out;
+}
+
+const chunks = new Map();
+let pineGeo, leafGeo;
+{
+  const crown = new THREE.ConeGeometry(2.4, 8, 7); crown.translate(0, 7, 0);
+  const crown2 = new THREE.ConeGeometry(1.8, 5, 7); crown2.translate(0, 9.5, 0);
+  const trunk = new THREE.CylinderGeometry(0.25, 0.35, 3.5, 5); trunk.translate(0, 1.75, 0);
+  const col = (g0, c) => { const g = g0.index ? g0.toNonIndexed() : g0; const a = new Float32Array(g.attributes.position.count * 3); for (let i = 0; i < a.length; i += 3) { a[i] = c[0]; a[i + 1] = c[1]; a[i + 2] = c[2]; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
+  pineGeo = mergeGeometries([col(trunk.clone(), [0.25, 0.17, 0.1]), col(crown, [0.12, 0.24, 0.1]), col(crown2, [0.14, 0.27, 0.11])]);
+  const ball = new THREE.IcosahedronGeometry(3.4, 1); ball.scale(1, 0.9, 1); ball.translate(0, 6, 0);
+  leafGeo = mergeGeometries([col(trunk.clone(), [0.27, 0.19, 0.11]), col(ball, [0.2, 0.3, 0.12])]);
+}
+const treeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true });
+
+function buildChunk(cx, cz) {
+  const ox = cx * CH, oz = cz * CH;
+  const M = N + 2;
+  const hs = new Float32Array(M * M);
+  for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) hs[j * M + i] = height(ox + (i - 1) * STEP, oz + (j - 1) * STEP);
+  const pos = new Float32Array(N * N * 3), nor = new Float32Array(N * N * 3), col = new Float32Array(N * N * 3);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const k = j * N + i, hi = (j + 1) * M + (i + 1);
+    const h = hs[hi];
+    const hx = hs[hi + 1] - hs[hi - 1], hz = hs[hi + M] - hs[hi - M];
+    let nx = -hx, ny = 2 * STEP, nz = -hz; const l = Math.hypot(nx, ny, nz); nx /= l; ny /= l; nz /= l;
+    pos[k * 3] = i * STEP; pos[k * 3 + 1] = h; pos[k * 3 + 2] = j * STEP;
+    nor[k * 3] = nx; nor[k * 3 + 1] = ny; nor[k * 3 + 2] = nz;
+    terrainColor(ox + i * STEP, oz + j * STEP, h, ny, tmpC);
+    col[k * 3] = tmpC.r; col[k * 3 + 1] = tmpC.g; col[k * 3 + 2] = tmpC.b;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.setIndex(terrainIndex);
+  g.computeBoundingSphere();
+  const mesh = new THREE.Mesh(g, terrainMat);
+  mesh.position.set(ox, 0, oz);
+  mesh.receiveShadow = true;
+  mesh.matrixAutoUpdate = false; mesh.updateMatrix();
+  scene.add(mesh);
+  return { cx, cz, mesh, trees: null };
+}
+
+function buildTrees(ch) {
+  const ox = ch.cx * CH, oz = ch.cz * CH;
+  let s = (ch.cx * 73856093) ^ (ch.cz * 19349663);
+  const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+  const pines = [], leafs = [];
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+  for (let t = 0; t < 4200 && pines.length + leafs.length < 1600; t++) {
+    const x = ox + rnd() * CH, z = oz + rnd() * CH;
+    const forest = noise2(x * 0.0012 + 40, z * 0.0012);
+    if (forest < 0.05 + rnd() * 0.25) continue;
+    const h = height(x, z);
+    if (h < 8 || h > 1500) continue;
+    let near = false;
+    for (const a of AIRPORTS) { const l = worldToAp(a, x, z); if (Math.abs(l.lx) < a.hw + 150 && Math.abs(l.lz) < a.hl + 150) near = true; }
+    if (near) continue;
+    if (groundNormalY(x, z) < 0.86) continue;
+    const s0 = 0.7 + rnd() * 0.9;
+    q.setFromAxisAngle(up, rnd() * 6.28);
+    sc.set(s0, s0 * (0.85 + rnd() * 0.4), s0);
+    p.set(x, h - 0.3, z);
+    m.compose(p, q, sc);
+    (h > 600 || rnd() < 0.55 ? pines : leafs).push(m.clone());
+  }
+  const meshes = [];
+  for (const [list, geo] of [[pines, pineGeo], [leafs, leafGeo]]) {
+    if (!list.length) continue;
+    const im = new THREE.InstancedMesh(geo, treeMat, list.length);
+    const c = new THREE.Color();
+    for (let i = 0; i < list.length; i++) { im.setMatrixAt(i, list[i]); c.setHSL(0.25 + rnd() * 0.08, 0.5, 0.35 + rnd() * 0.25); im.setColorAt(i, c); }
+    im.castShadow = Q.shadows >= 2048; im.receiveShadow = false;
+    im.computeBoundingSphere();
+    scene.add(im); meshes.push(im);
+  }
+  ch.trees = meshes;
+}
+function disposeChunk(ch) {
+  scene.remove(ch.mesh); ch.mesh.geometry.dispose();
+  if (ch.trees) for (const t of ch.trees) { scene.remove(t); t.dispose(); }
+}
+
+function updateChunks(px, pz, budget) {
+  const ccx = Math.floor(px / CH), ccz = Math.floor(pz / CH);
+  const R = Q.radius;
+  const need = [];
+  for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
+    if (dx * dx + dz * dz > R * R + 1) continue;
+    const key = `${ccx + dx},${ccz + dz}`;
+    if (!chunks.has(key)) need.push([dx * dx + dz * dz, ccx + dx, ccz + dz, key]);
+  }
+  need.sort((a, b) => a[0] - b[0]);
+  let built = 0;
+  for (const n of need) { if (built >= budget) break; chunks.set(n[3], buildChunk(n[1], n[2])); built++; }
+  for (const [key, ch] of chunks) {
+    const dx = ch.cx - ccx, dz = ch.cz - ccz, d2 = dx * dx + dz * dz;
+    if (d2 > (R + 1.5) ** 2) { disposeChunk(ch); chunks.delete(key); continue; }
+    const tr = Q.treeR;
+    if (d2 <= tr * tr + 1 && !ch.trees && built < budget + 1) { buildTrees(ch); built++; }
+    else if (d2 > (tr + 1.5) ** 2 && ch.trees) { for (const t of ch.trees) { scene.remove(t); t.dispose(); } ch.trees = null; }
+  }
+  return need.length - built;
+}
+
+/* ---------------- Water ---------------- */
+const waterNormals = new THREE.TextureLoader().load('https://cdn.jsdelivr.net/gh/mrdoob/three.js@r170/examples/textures/waternormals.jpg');
+waterNormals.wrapS = waterNormals.wrapT = THREE.RepeatWrapping;
+const WATER_SIZE = 90000, WATER_REP = 900;
+waterNormals.repeat.set(WATER_REP, WATER_REP);
+const waterMat = new THREE.MeshStandardMaterial({ color: 0x0a3247, roughness: 0.06, metalness: 0.05, normalMap: waterNormals, normalScale: new THREE.Vector2(0.28, 0.28) });
+const water = new THREE.Mesh(new THREE.PlaneGeometry(WATER_SIZE, WATER_SIZE), waterMat);
+water.rotation.x = -Math.PI / 2; water.receiveShadow = false;
+scene.add(water);
+
+/* ---------------- Airports ---------------- */
+function runwayTexture(num1, num2) {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 4096;
+  const g = c.getContext('2d');
+  g.fillStyle = '#3a3c3e'; g.fillRect(0, 0, 128, 4096);
+  for (let i = 0; i < 9000; i++) { const v = 45 + Math.random() * 30; g.fillStyle = `rgb(${v},${v},${v + 2})`; g.fillRect(Math.random() * 128, Math.random() * 4096, 1.5, 1.5 + Math.random() * 3); }
+  for (let i = 0; i < 40; i++) { g.fillStyle = 'rgba(20,20,20,0.25)'; g.fillRect(40 + Math.random() * 48, Math.random() * 4096, 10 + Math.random() * 14, 30 + Math.random() * 120); }
+  g.fillStyle = '#e8e8e2';
+  g.fillRect(4, 0, 2, 4096); g.fillRect(122, 0, 2, 4096);
+  for (let y = 380; y < 3700; y += 110) g.fillRect(62, y, 4, 60);
+  const thr = (y0, dir) => { for (let k = 0; k < 8; k++) { const x = 10 + k * 14 + (k >= 4 ? 4 : 0); g.fillRect(x, y0, 8, 90 * dir); } };
+  thr(30, 1); thr(4066, -1);
+  g.font = 'bold 80px sans-serif'; g.textAlign = 'center';
+  g.save(); g.translate(64, 230); g.scale(0.8, 1.6); g.fillText(num1, 0, 0); g.restore();
+  g.save(); g.translate(64, 3866); g.rotate(Math.PI); g.scale(0.8, 1.6); g.fillText(num2, 0, 0); g.restore();
+  g.fillRect(20, 520, 22, 120); g.fillRect(86, 520, 22, 120);
+  g.fillRect(20, 3456, 22, 120); g.fillRect(86, 3456, 22, 120);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+}
+let lightsMat = null;
+const buildingMat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0.05 });
+const lightPts = [], lightCols = [];
+for (const a of AIRPORTS) {
+  const hdg = ((Math.round(((-a.rot / DEG) % 360 + 360) % 360 / 10) + 35) % 36) + 1;
+  const n1 = String(hdg).padStart(2, '0'), n2 = String(((hdg + 17) % 36) + 1).padStart(2, '0');
+  const grp = new THREE.Group();
+  grp.position.set(a.x, a.elev, a.z); grp.rotation.y = a.rot;
+  const rw = new THREE.Mesh(new THREE.PlaneGeometry(RWY_W, RWY_LEN), new THREE.MeshStandardMaterial({ map: runwayTexture(n2, n1), roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -2 }));
+  rw.rotation.x = -Math.PI / 2; rw.position.y = 0.06; rw.receiveShadow = true;
+  grp.add(rw);
+  const apronMat = new THREE.MeshStandardMaterial({ color: 0x55585a, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1 });
+  const twy = new THREE.Mesh(new THREE.PlaneGeometry(16, RWY_LEN - 200), apronMat); twy.rotation.x = -Math.PI / 2; twy.position.set(70, 0.04, 0); twy.receiveShadow = true; grp.add(twy);
+  const apron = new THREE.Mesh(new THREE.PlaneGeometry(110, 260), apronMat); apron.rotation.x = -Math.PI / 2; apron.position.set(140, 0.04, 120); apron.receiveShadow = true; grp.add(apron);
+  for (const zz of [-600, 600]) { const c = new THREE.Mesh(new THREE.PlaneGeometry(62, 14), apronMat); c.rotation.x = -Math.PI / 2; c.position.set(40, 0.05, zz); grp.add(c); }
+  // hangars + tower
+  const hMat = new THREE.MeshStandardMaterial({ color: 0x8e9499, roughness: 0.55, metalness: 0.4 });
+  for (let i = 0; i < 4; i++) {
+    const hg = new THREE.Mesh(new THREE.BoxGeometry(34, 11, 30), hMat);
+    hg.position.set(215, 5.5, 20 + i * 48); hg.castShadow = true; hg.receiveShadow = true; grp.add(hg);
+    const roof = new THREE.Mesh(new THREE.CylinderGeometry(17.5, 17.5, 30, 16, 1, false, 0, Math.PI), hMat);
+    roof.rotation.z = Math.PI / 2; roof.rotation.y = Math.PI / 2; roof.scale.set(1, 1, 0.35); roof.position.set(215, 11, 20 + i * 48); grp.add(roof);
+  }
+  const tower = new THREE.Mesh(new THREE.CylinderGeometry(3, 4, 24, 10), new THREE.MeshStandardMaterial({ color: 0xd8d6d0, roughness: 0.7 }));
+  tower.position.set(170, 12, -60); tower.castShadow = true; grp.add(tower);
+  const cab = new THREE.Mesh(new THREE.CylinderGeometry(6, 5, 5, 8), new THREE.MeshStandardMaterial({ color: 0x223040, roughness: 0.1, metalness: 0.7 }));
+  cab.position.set(170, 26, -60); grp.add(cab);
+  scene.add(grp);
+  for (let z = -RWY_LEN / 2; z <= RWY_LEN / 2; z += 60) for (const s of [-1, 1]) {
+    const w = apToWorld(a, s * (RWY_W / 2 + 1), z); lightPts.push(w.x, a.elev + 0.6, w.z); lightCols.push(1, 0.93, 0.75);
+  }
+  for (let x = -RWY_W / 2; x <= RWY_W / 2; x += 4) for (const [z, c] of [[-RWY_LEN / 2 - 2, [1, 0.2, 0.2]], [RWY_LEN / 2 + 2, [0.2, 1, 0.3]]]) {
+    const w = apToWorld(a, x, z); lightPts.push(w.x, a.elev + 0.6, w.z); lightCols.push(...c);
+  }
+  // town near the field
+  a.buildings = [];
+  let s = Math.floor(a.x * 7 + a.z * 3) >>> 0;
+  const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+  for (let t = 0; t < 900 && a.buildings.length < 260; t++) {
+    const r = 500 + rnd() * 1600, ang = rnd() * 6.28;
+    const lx = 900 + Math.cos(ang) * r * 0.6, lz = Math.sin(ang) * r;
+    if (Math.abs(lx) < 320 && Math.abs(lz) < 1300) continue;
+    const w = apToWorld(a, lx, lz);
+    const h = height(w.x, w.z);
+    if (h < 4 || groundNormalY(w.x, w.z) < 0.93) continue;
+    a.buildings.push({ x: w.x, z: w.z, y: h, w: 8 + rnd() * 14, d: 8 + rnd() * 14, h: 5 + Math.pow(rnd(), 3) * 40, r: a.rot + (rnd() < 0.5 ? 0 : Math.PI / 2), c: rnd() });
+  }
+}
+{
+  const all = AIRPORTS.flatMap((a) => a.buildings);
+  const bg = new THREE.BoxGeometry(1, 1, 1); bg.translate(0, 0.5, 0);
+  const im = new THREE.InstancedMesh(bg, buildingMat, all.length);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
+  const pal = [0xd9d2c3, 0xb7a58e, 0xe6e1d6, 0x9c8f80, 0xc4b6a0, 0x7f8790];
+  all.forEach((b, i) => {
+    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), b.r);
+    m.compose(new THREE.Vector3(b.x, b.y - 1, b.z), q, new THREE.Vector3(b.w, b.h + 1, b.d));
+    im.setMatrixAt(i, m); col.set(pal[Math.floor(b.c * pal.length)]); im.setColorAt(i, col);
+  });
+  im.castShadow = true; im.receiveShadow = true;
+  scene.add(im);
+  const lg = new THREE.BufferGeometry();
+  lg.setAttribute('position', new THREE.Float32BufferAttribute(lightPts, 3));
+  lg.setAttribute('color', new THREE.Float32BufferAttribute(lightCols, 3));
+  lightsMat = new THREE.PointsMaterial({ size: 2.2, vertexColors: true, transparent: true, opacity: 0.3, depthWrite: false, fog: false, blending: THREE.AdditiveBlending });
+  scene.add(new THREE.Points(lg, lightsMat));
+}
+
+/* ---------------- Clouds ---------------- */
+let cloudMat = null, cloudMesh = null;
+const PUFFS = 9, MAX_CLUSTERS = 170;
+const clusters = [];
+{
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  for (let i = 0; i < 22; i++) {
+    const x = 64 + (Math.random() - 0.5) * 50, y = 64 + (Math.random() - 0.5) * 34, r = 18 + Math.random() * 26;
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    const b = 200 + Math.random() * 55;
+    gr.addColorStop(0, `rgba(${b},${b},${b},0.5)`); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  cloudMat = new THREE.ShaderMaterial({
+    uniforms: { uTex: { value: tex }, uLit: { value: new THREE.Color(1, 1, 1) }, uShade: { value: new THREE.Color(0.6, 0.65, 0.72) }, uFog: { value: new THREE.Color() }, uFogD: { value: 0.00005 }, uOpacity: { value: 0.9 } },
+    vertexShader: `
+      #include <common>
+      #include <logdepthbuf_pars_vertex>
+      varying vec2 vUv; varying float vShade; varying float vFogF; varying float vNear;
+      uniform float uFogD;
+      void main(){
+        vec3 center = (modelMatrix * instanceMatrix * vec4(0.0,0.0,0.0,1.0)).xyz;
+        float s = length(instanceMatrix[0].xyz);
+        vec4 mv = viewMatrix * vec4(center, 1.0);
+        mv.xy += position.xy * s;
+        vUv = uv;
+        vShade = clamp(position.y + 0.55, 0.0, 1.0);
+        float d = -mv.z;
+        vFogF = 1.0 - exp(-uFogD*uFogD*d*d*0.6);
+        vNear = smoothstep(s*0.15, s*0.9, d);
+        gl_Position = projectionMatrix * mv;
+        #include <logdepthbuf_vertex>
+      }`,
+    fragmentShader: `
+      #include <common>
+      #include <logdepthbuf_pars_fragment>
+      uniform sampler2D uTex; uniform vec3 uLit; uniform vec3 uShade; uniform vec3 uFog; uniform float uOpacity;
+      varying vec2 vUv; varying float vShade; varying float vFogF; varying float vNear;
+      void main(){
+        #include <logdepthbuf_fragment>
+        vec4 t = texture2D(uTex, vUv);
+        float a = t.a * uOpacity * vNear;
+        if (a < 0.01) discard;
+        vec3 col = mix(uShade, uLit, clamp(vShade*0.75 + t.r*0.35, 0.0, 1.0));
+        col = mix(col, uFog, vFogF);
+        gl_FragColor = vec4(col, a * (1.0 - vFogF*0.6));
+      }`,
+    transparent: true, depthWrite: false,
+  });
+  cloudMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), cloudMat, MAX_CLUSTERS * PUFFS);
+  cloudMesh.frustumCulled = false;
+  scene.add(cloudMesh);
+  for (let i = 0; i < MAX_CLUSTERS; i++) {
+    const big = Math.random();
+    const cl = { x: (Math.random() - 0.5) * 32000, z: (Math.random() - 0.5) * 32000, y: 1300 + Math.random() * 1400, puffs: [] };
+    for (let k = 0; k < PUFFS; k++) cl.puffs.push({ x: (Math.random() - 0.5) * (500 + big * 600), y: Math.abs(Math.random() - 0.3) * 200, z: (Math.random() - 0.5) * (500 + big * 600), s: 280 + Math.random() * 420 + big * 200 });
+    clusters.push(cl);
+  }
+}
+let cloudAmt = 0.6;
+const cloudOrder = [];
+const _m4 = new THREE.Matrix4(), _v3 = new THREE.Vector3(), _q0 = new THREE.Quaternion(), _s3 = new THREE.Vector3();
+function updateClouds(px, pz, camPos, dt) {
+  const HALF = 16000;
+  for (const cl of clusters) {
+    cl.x += dt * 4; // gentle wind drift
+    if (cl.x - px > HALF) cl.x -= 2 * HALF; else if (cl.x - px < -HALF) cl.x += 2 * HALF;
+    if (cl.z - pz > HALF) cl.z -= 2 * HALF; else if (cl.z - pz < -HALF) cl.z += 2 * HALF;
+  }
+  const nC = Math.round(Q.clouds * cloudAmt);
+  cloudOrder.length = 0;
+  for (let i = 0; i < nC; i++) {
+    const cl = clusters[i];
+    for (const p of cl.puffs) {
+      const x = cl.x + p.x, y = cl.y + p.y, z = cl.z + p.z;
+      const d = (x - camPos.x) ** 2 + (y - camPos.y) ** 2 + (z - camPos.z) ** 2;
+      cloudOrder.push([d, x, y, z, p.s]);
+    }
+  }
+  cloudOrder.sort((a, b) => b[0] - a[0]);
+  for (let i = 0; i < cloudOrder.length; i++) {
+    const o = cloudOrder[i];
+    _m4.compose(_v3.set(o[1], o[2], o[3]), _q0, _s3.set(o[4], o[4] * 0.62, o[4]));
+    cloudMesh.setMatrixAt(i, _m4);
+  }
+  cloudMesh.count = cloudOrder.length;
+  cloudMesh.instanceMatrix.needsUpdate = true;
+}
+
+/* ---------------- Aircraft model ---------------- */
+function buildPlane() {
+  const g = new THREE.Group();
+  const white = new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.32, metalness: 0.15 });
+  const red = new THREE.MeshStandardMaterial({ color: 0xb3172a, roughness: 0.35, metalness: 0.15 });
+  const navy = new THREE.MeshStandardMaterial({ color: 0x1c2a44, roughness: 0.4, metalness: 0.2 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x222426, roughness: 0.6, metalness: 0.3 });
+  const glass = new THREE.MeshStandardMaterial({ color: 0x0c1a24, roughness: 0.05, metalness: 0.9, transparent: true, opacity: 0.55 });
+  const add = (geo, mat, x = 0, y = 0, z = 0, parent = g) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m; };
+
+  const prof = [[0.04, -4.7], [0.16, -4.4], [0.3, -3.1], [0.45, -1.7], [0.6, -0.4], [0.66, 0.6], [0.64, 1.6], [0.56, 2.5], [0.46, 3.1], [0.34, 3.45], [0.001, 3.5]].map(([r, y]) => new THREE.Vector2(r, y));
+  const fus = new THREE.LatheGeometry(prof, 28); fus.rotateX(-Math.PI / 2); fus.scale(0.95, 1.12, 1);
+  add(fus, white, 0, 0.05, 0);
+  // cheat line stripe
+  const stripe = new THREE.LatheGeometry(prof.slice(2, 9).map((v) => new THREE.Vector2(v.x + 0.012, v.y)), 28, -0.35, 0.7);
+  stripe.rotateX(-Math.PI / 2); stripe.scale(0.95, 1.12, 1);
+  const s1 = add(stripe, navy, 0, 0.05, 0); s1.rotation.z = Math.PI / 2; s1.scale.set(1, 1, 1);
+  const s2 = add(stripe.clone(), navy, 0, 0.05, 0); s2.rotation.z = -Math.PI / 2;
+  // windows
+  const win = new THREE.SphereGeometry(1, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.5);
+  const w1 = add(win, glass, 0, 0.32, -0.9); w1.scale.set(0.66, 0.55, 1.15);
+  // spinner + prop
+  const spin = new THREE.ConeGeometry(0.22, 0.5, 18); spin.rotateX(-Math.PI / 2);
+  add(spin, red, 0, 0.05, -3.72);
+  const prop = new THREE.Group(); prop.position.set(0, 0.05, -3.55); g.add(prop);
+  const blade = new THREE.BoxGeometry(0.13, 0.95, 0.035); blade.translate(0, 0.5, 0);
+  for (let i = 0; i < 2; i++) { const b = add(blade, dark, 0, 0, 0, prop); b.rotation.z = i * Math.PI; b.rotation.y = 0.35; }
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(1.0, 40), new THREE.MeshBasicMaterial({ color: 0x111111, transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false }));
+  disc.position.set(0, 0.05, -3.6); g.add(disc);
+  // wing (high wing, slight dihedral)
+  const wingGeo = new THREE.BoxGeometry(5.4, 0.14, 1.3); wingGeo.translate(2.7, 0, 0);
+  const ailGeo = new THREE.BoxGeometry(2.3, 0.08, 0.32); ailGeo.translate(0, 0, 0.16);
+  const ailerons = [];
+  for (const s of [-1, 1]) {
+    const wg = new THREE.Group(); wg.position.set(s * 0.35, 0.86, -0.75); wg.rotation.z = s * 1.6 * DEG; g.add(wg);
+    const w = add(wingGeo, white, 0, 0, 0, wg); w.scale.x = s;
+    add(new THREE.BoxGeometry(0.5, 0.15, 1.31), red, s * 5.2, 0, 0, wg);
+    const piv = new THREE.Group(); piv.position.set(s * 3.9, 0, 0.65); wg.add(piv);
+    add(ailGeo, white, 0, 0, 0, piv);
+    ailerons.push(piv);
+    // strut
+    const st = new THREE.CylinderGeometry(0.04, 0.04, 2.6, 6);
+    const sm = add(st, white, s * 1.6, -0.62, -0.75); sm.rotation.z = s * -1.12;
+  }
+  // tail
+  const hs = new THREE.BoxGeometry(3.6, 0.08, 0.72); add(hs, white, 0, 0.18, 3.95);
+  const elev = new THREE.Group(); elev.position.set(0, 0.18, 4.31); g.add(elev);
+  const eg = new THREE.BoxGeometry(3.5, 0.06, 0.42); eg.translate(0, 0, 0.21); add(eg, white, 0, 0, 0, elev);
+  const finShape = new THREE.Shape(); finShape.moveTo(2.9, 0.3); finShape.lineTo(4.45, 0.3); finShape.lineTo(4.45, 1.95); finShape.lineTo(4.0, 1.95); finShape.closePath();
+  const fin = new THREE.ExtrudeGeometry(finShape, { depth: 0.08, bevelEnabled: false }); fin.rotateY(-Math.PI / 2); fin.translate(0.04, 0, 0);
+  add(fin, red, 0, 0, 0);
+  const rud = new THREE.Group(); rud.position.set(0, 0, 4.45); g.add(rud);
+  const rg = new THREE.BoxGeometry(0.07, 1.55, 0.42); rg.translate(0, 1.12, 0.21); add(rg, red, 0, 0, 0, rud);
+  // gear
+  const wheel = new THREE.CylinderGeometry(0.26, 0.26, 0.16, 16); wheel.rotateZ(Math.PI / 2);
+  for (const s of [-1, 1]) {
+    add(wheel, dark, s * 1.25, -1.14, -0.3);
+    const leg = add(new THREE.BoxGeometry(0.06, 1.05, 0.14), white, s * 0.85, -0.68, -0.3); leg.rotation.z = s * 0.55;
+    add(new THREE.SphereGeometry(0.3, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), white, s * 1.25, -1.0, -0.3).scale.set(0.6, 0.8, 1.4);
+  }
+  add(wheel.clone(), dark, 0, -1.14, -2.7);
+  add(new THREE.BoxGeometry(0.06, 0.9, 0.06), white, 0, -0.68, -2.7);
+  // cockpit panel
+  const panel = new THREE.Group(); panel.position.set(0, 0.42, -1.75); panel.scale.set(1, 0.8, 1); panel.rotation.x = -0.25; g.add(panel);
+  add(new THREE.BoxGeometry(1.15, 0.34, 0.08), new THREE.MeshStandardMaterial({ color: 0x15181b, roughness: 0.8 }), 0, 0, 0, panel);
+  const gaugeMat = new THREE.MeshBasicMaterial({ color: 0x0b0d0f });
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0x8a9096 });
+  for (let i = 0; i < 6; i++) {
+    const x = -0.45 + (i % 3) * 0.13 - 0.03, y = i < 3 ? 0.07 : -0.07;
+    const r = new THREE.Mesh(new THREE.RingGeometry(0.045, 0.052, 24), ringMat); r.position.set(x, y, -0.045); r.rotation.y = Math.PI; panel.add(r);
+    const f = new THREE.Mesh(new THREE.CircleGeometry(0.045, 24), gaugeMat); f.position.set(x, y, -0.044); f.rotation.y = Math.PI; panel.add(f);
+  }
+  const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.2), new THREE.MeshBasicMaterial({ color: 0x1d5a78 })); scr.position.set(0.25, 0, -0.045); scr.rotation.y = Math.PI; panel.add(scr);
+  const yoke = add(new THREE.TorusGeometry(0.11, 0.015, 6, 20, Math.PI), dark, -0.28, 0.4, -1.45); yoke.rotation.z = Math.PI;
+  const frame = new THREE.Group(); g.add(frame);
+  const fm = new THREE.MeshStandardMaterial({ color: 0x2a2e33, roughness: 0.7 });
+  const gs = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.06, 0.45), fm); gs.position.set(0, 0.58, -1.62); frame.add(gs);
+  for (const sx of [-1, 1]) {
+    const pl = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.62, 0.06), fm); pl.position.set(sx * 0.62, 0.86, -1.5); pl.rotation.x = -0.6; pl.rotation.z = sx * 0.12; frame.add(pl);
+    const side = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.4, 1.6), fm); side.position.set(sx * 0.7, 0.3, -0.6); frame.add(side);
+    const door = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, 1.5), fm); door.position.set(sx * 0.68, 1.02, -0.6); frame.add(door);
+  }
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.05, 1.4), new THREE.MeshStandardMaterial({ color: 0x8b8f94, roughness: 0.9 })); roof.position.set(0, 1.08, -0.5); frame.add(roof);
+  frame.visible = false;
+  return { group: g, prop, disc, ailerons, elev, rud, yoke, frame };
+}
+const model = buildPlane();
+scene.add(model.group);
+
+/* ---------------- Flight model ---------------- */
+const MASS = 1100, S = 16.2, GRAV = 9.81, GEAR_H = 1.4;
+const FLAPS = [0, 10, 20, 30];
+const plane = {
+  pos: new THREE.Vector3(), vel: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3(),
+  throttle: 0, rpm: 0, trim: 0.1, flaps: 0, brake: false, onGround: true, elev: 0, ail: 0, rud: 0,
+  alpha: 0, beta: 0, ias: 0, gLoad: 1, crashed: false, airTime: 0, lastVs: 0, airport: 0,
+};
+const input = { pitch: 0, roll: 0, yaw: 0, thrUp: false, thrDn: false, brake: false };
+
+function clFn(a) {
+  const stall = 0.27;
+  if (a > stall) return (0.4 + 5.0 * stall) * Math.max(0.45, 1 - (a - stall) * 2.8);
+  if (a < -0.22) return (0.4 - 5.0 * 0.22) * Math.max(0.45, 1 + (a + 0.22) * 2.8);
+  return 0.4 + 5.0 * a;
+}
+const _f = new THREE.Vector3(), _u = new THREE.Vector3(), _r = new THREE.Vector3(), _vb = new THREE.Vector3(), _F = new THREE.Vector3(), _tmp = new THREE.Vector3(), _qi = new THREE.Quaternion(), _qd = new THREE.Quaternion(), _ax = new THREE.Vector3();
+const _eul = new THREE.Euler(0, 0, 0, 'YXZ');
+
+function stepPhysics(dt) {
+  const P = plane;
+  if (P.crashed) return;
+  const k = 1 - Math.exp(-dt * 7);
+  const pitchIn = settings.invert ? -input.pitch : input.pitch;
+  P.elev += (pitchIn - P.elev) * k; P.ail += (input.roll - P.ail) * k; P.rud += (input.yaw - P.rud) * k;
+  if (input.thrUp) P.throttle = Math.min(1, P.throttle + dt * 0.45);
+  if (input.thrDn) P.throttle = Math.max(0, P.throttle - dt * 0.45);
+  P.brake = input.brake;
+
+  _f.set(0, 0, -1).applyQuaternion(P.q); _u.set(0, 1, 0).applyQuaternion(P.q); _r.set(1, 0, 0).applyQuaternion(P.q);
+  const V = P.vel.length();
+  _qi.copy(P.q).invert(); _vb.copy(P.vel).applyQuaternion(_qi);
+  P.alpha = V > 2 ? Math.atan2(-_vb.y, -_vb.z) : 0;
+  P.beta = V > 2 ? Math.atan2(_vb.x, Math.hypot(_vb.y, _vb.z)) : 0;
+  const rho = 1.225 * Math.exp(-Math.max(0, P.pos.y) / 8500);
+  const qd = 0.5 * rho * V * V;
+  P.ias = V * Math.sqrt(rho / 1.225);
+  const fl = FLAPS[P.flaps] * DEG;
+  const CL = clFn(P.alpha) + fl * 1.1;
+  const stallX = Math.max(0, Math.abs(P.alpha) - 0.27);
+  const CD = 0.027 + 0.048 * CL * CL + fl * 0.16 + stallX * 1.2 + (P.onGround ? 0 : 0) + Math.abs(P.beta) * 0.25;
+
+  _F.set(0, -MASS * GRAV, 0);
+  if (V > 0.5) {
+    const vd = _tmp.copy(P.vel).divideScalar(V);
+    const liftDir = _ax.crossVectors(_r, vd);
+    if (liftDir.lengthSq() > 1e-6) { liftDir.normalize(); _F.addScaledVector(liftDir, qd * S * CL); }
+    _F.addScaledVector(vd, -qd * S * CD);
+    _F.addScaledVector(_r, -qd * S * 0.55 * P.beta);
+  }
+  const thrust = P.throttle * 3900 * Math.max(0, 1 - V / 96) * (rho / 1.225 * 0.3 + 0.7);
+  _F.addScaledVector(_f, thrust);
+
+  // rotational dynamics (body axes: x pitch+, y yaw-left+, z roll-left+)
+  const qn = Math.min(qd / 1531, 2.6);
+  const slip = P.throttle * 0.35 * (1 - clamp(V / 60, 0, 1));
+  const qe = qn + slip;
+  const sq = Math.sqrt(qn);
+  const a = clamp(P.alpha, -0.5, 0.5), b = clamp(P.beta, -0.6, 0.6);
+  const ax = qe * (2.5 * clamp(P.elev + P.trim, -1, 1)) - qn * (6.2 * a - fl * 0.8) - P.w.x * (0.6 + 3.2 * sq);
+  const ay = qe * (-1.5 * P.rud) - qn * 4.5 * b - P.w.y * (0.5 + 2.6 * sq);
+  const az = qn * (-5.2 * P.ail + 1.1 * b) - qe * 0.25 * P.rud * 0 - P.w.z * (0.6 + 4.2 * sq) + (P.onGround ? 0 : -P.w.y * 0.35 * sq);
+  P.w.x += ax * dt; P.w.y += ay * dt; P.w.z += az * dt;
+  const wl = P.w.length();
+  if (wl > 1e-7) { _qd.setFromAxisAngle(_ax.copy(P.w).divideScalar(wl), wl * dt); P.q.multiply(_qd).normalize(); }
+
+  const acc = _F.divideScalar(MASS);
+  P.gLoad = lerp(P.gLoad, _tmp.copy(acc).add(_ax.set(0, GRAV, 0)).dot(_u) / GRAV, 0.1);
+  P.vel.addScaledVector(acc, dt);
+  P.pos.addScaledVector(P.vel, dt);
+
+  // ground interaction
+  const gh = height(P.pos.x, P.pos.z);
+  if (P.pos.y - GEAR_H <= gh) {
+    _eul.setFromQuaternion(P.q, 'YXZ');
+    let pitch = _eul.x, yaw = _eul.y, roll = _eul.z;
+    const vy = P.vel.y;
+    const ny = groundNormalY(P.pos.x, P.pos.z);
+    
+    if (vy < -7.5) return crash('Hard impact', `Descent rate at impact: ${Math.round(-vy * 196.85)} fpm.`);
+    if (Math.abs(roll) > 0.5 || pitch < -0.25) return crash('Impact with terrain', 'The aircraft hit the ground at an unsafe attitude.');
+    if (ny < 0.9 && V > 6) return crash('Impact with terrain', 'The ground here was too steep to land on.');
+    if (!P.onGround && P.airTime > 1.5) {
+      const fpm = Math.round(vy * 196.85);
+      toast(fpm > -300 ? `Butter landing · ${fpm} fpm` : fpm > -600 ? `Touchdown · ${fpm} fpm` : `Firm landing · ${fpm} fpm`);
+    }
+    P.onGround = true; P.airTime = 0;
+    P.pos.y = gh + GEAR_H;
+    if (P.vel.y < 0) P.vel.y = 0;
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    let vF = P.vel.x * fx + P.vel.z * fz;
+    let lx = P.vel.x - fx * vF, lz = P.vel.z - fz * vF;
+    const kl = Math.min(1, dt * 10); lx *= 1 - kl; lz *= 1 - kl;
+    const dec = (0.02 + (P.brake ? 0.5 : 0) + (ny < 0.98 ? 0.05 : 0)) * GRAV * dt;
+    if (Math.abs(vF) <= dec) vF = 0; else vF -= Math.sign(vF) * dec;
+    P.vel.x = fx * vF + lx; P.vel.z = fz * vF + lz;
+    yaw -= P.rud * dt * 0.7 * clamp(Math.abs(vF) / 6, 0, 1) * Math.sign(vF || 1);
+    roll *= 1 - Math.min(1, dt * 8);
+    const liftRatio = clamp(qd * S * CL / (MASS * GRAV), 0, 1.2);
+    if (liftRatio < 0.9) P.w.x -= dt * 2.5 * (1 - liftRatio);
+    if (pitch < 0.02 && P.w.x < 0) { P.w.x = 0; pitch = Math.max(pitch, 0.02); }
+    if (pitch > 0.24) { pitch = 0.24; if (P.w.x > 0) P.w.x = 0; }
+    P.w.y = 0; P.w.z = 0;
+    _eul.set(pitch, yaw, roll, 'YXZ');
+    P.q.setFromEuler(_eul);
+  } else {
+    if (P.onGround && P.pos.y - GEAR_H > gh + 0.3) P.onGround = false;
+    if (!P.onGround) P.airTime += dt;
+  }
+  P.lastVs = P.vel.y;
+  P.rpm = lerp(P.rpm, 650 + P.throttle * 2000 + V * 6, Math.min(1, dt * 2));
+}
+
+/* ---------------- Spawning ---------------- */
+function resetCommon() {
+  plane.w.set(0, 0, 0); plane.crashed = false; plane.elev = plane.ail = plane.rud = 0; plane.gLoad = 1; plane.airTime = 0; plane.trim = 0.1;
+  $('crash').classList.add('hidden');
+  model.group.visible = true;
+}
+function spawnRunway(ai = 0) {
+  const a = AIRPORTS[ai]; plane.airport = ai;
+  const w = apToWorld(a, 0, 0);
+  plane.pos.set(w.x, a.elev + GEAR_H + 0.05, w.z);
+  plane.q.setFromEuler(new THREE.Euler(0.02, a.rot, 0, 'YXZ'));
+  plane.vel.set(0, 0, 0); plane.throttle = 0; plane.flaps = 1; plane.onGround = true; plane.rpm = 650;
+  resetCommon();
+}
+function spawnAir() {
+  const a = AIRPORTS[plane.airport];
+  const w = apToWorld(a, 0, 3000);
+  plane.pos.set(w.x, a.elev + 700, w.z);
+  plane.q.setFromEuler(new THREE.Euler(0.02, a.rot, 0, 'YXZ'));
+  plane.vel.set(0, 0, -55).applyQuaternion(plane.q);
+  plane.throttle = 0.7; plane.flaps = 0; plane.onGround = false; plane.rpm = 2200;
+  resetCommon(); plane.airTime = 5;
+}
+function spawnApproach(ai) {
+  const a = AIRPORTS[ai]; plane.airport = ai;
+  const w = apToWorld(a, 0, RWY_LEN / 2 + 4200);
+  plane.pos.set(w.x, a.elev + 230, w.z);
+  plane.q.setFromEuler(new THREE.Euler(-0.03, a.rot, 0, 'YXZ'));
+  plane.vel.set(0, 0, -36).applyQuaternion(plane.q);
+  plane.throttle = 0.32; plane.flaps = 2; plane.onGround = false; plane.rpm = 1700;
+  resetCommon(); plane.airTime = 5;
+  toast(`Final approach · ${a.name} (${a.code})`);
+}
+
+function crash(title, msg) {
+  plane.crashed = true; plane.vel.set(0, 0, 0);
+  $('crashTitle').textContent = title; $('crashMsg').textContent = msg;
+  $('crash').classList.remove('hidden');
+  spawnExplosion(plane.pos);
+  model.group.visible = false;
+  sfx.crash();
+}
+
+/* ---------------- Explosion particles ---------------- */
+let boom = null;
+function spawnExplosion(p) {
+  if (boom) { scene.remove(boom.pts); boom.pts.geometry.dispose(); }
+  const n = 260, pos = new Float32Array(n * 3), vel = [];
+  for (let i = 0; i < n; i++) { pos.set([p.x, p.y, p.z], i * 3); vel.push(new THREE.Vector3((Math.random() - 0.5) * 30, Math.random() * 25, (Math.random() - 0.5) * 30)); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const m = new THREE.PointsMaterial({ color: 0xffa040, size: 3.5, transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending });
+  boom = { pts: new THREE.Points(g, m), vel, t: 0 };
+  scene.add(boom.pts);
+}
+function updateExplosion(dt) {
+  if (!boom) return;
+  boom.t += dt;
+  const a = boom.pts.geometry.attributes.position;
+  for (let i = 0; i < boom.vel.length; i++) { const v = boom.vel[i]; v.y -= 9.8 * dt; v.multiplyScalar(0.985); a.array[i * 3] += v.x * dt; a.array[i * 3 + 1] += v.y * dt; a.array[i * 3 + 2] += v.z * dt; }
+  a.needsUpdate = true;
+  boom.pts.material.opacity = Math.max(0, 1 - boom.t / 3);
+  boom.pts.material.color.setHSL(0.08 - boom.t * 0.02, 1, Math.max(0.15, 0.6 - boom.t * 0.15));
+  if (boom.t > 3.2) { scene.remove(boom.pts); boom.pts.geometry.dispose(); boom = null; }
+}
+
+/* ---------------- Camera ---------------- */
+const CAMS = ['CHASE', 'COCKPIT', 'FLYBY'];
+let camMode = 0;
+const camQ = new THREE.Quaternion();
+const look = { yaw: 0, pitch: 0, dragging: false, lastInteract: 0 };
+const flyby = new THREE.Vector3();
+let flybyValid = false;
+const eye = new THREE.Vector3(-0.28, 0.6, -0.55);
+
+function updateCamera(dt) {
+  const P = plane;
+  if (!look.dragging && performance.now() - look.lastInteract > 2500) { look.yaw *= 1 - Math.min(1, dt * 2); look.pitch *= 1 - Math.min(1, dt * 2); }
+  const mode = CAMS[camMode];
+  model.disc.visible = mode !== 'COCKPIT'; model.frame.visible = mode === 'COCKPIT';
+  if (mode === 'COCKPIT') {
+    camera.position.copy(eye).applyQuaternion(P.q).add(P.pos);
+    camera.quaternion.copy(P.q).multiply(_qd.setFromEuler(new THREE.Euler(look.pitch - 0.06, look.yaw, 0, 'YXZ')));
+    camera.fov = 70;
+  } else if (mode === 'CHASE') {
+    camQ.slerp(P.q, 1 - Math.exp(-dt * 5));
+    const off = _tmp.set(0, 2.6, 13.5);
+    off.applyEuler(new THREE.Euler(-look.pitch, look.yaw, 0, 'YXZ'));
+    // keep horizon partially level
+    _eul.setFromQuaternion(camQ, 'YXZ');
+    const levelQ = _qd.setFromEuler(new THREE.Euler(_eul.x * 0.7, _eul.y, _eul.z * 0.45, 'YXZ'));
+    off.applyQuaternion(levelQ);
+    camera.position.copy(P.pos).add(off);
+    const upv = _ax.set(0, 1, 0).applyQuaternion(levelQ);
+    camera.up.copy(upv);
+    camera.lookAt(_r.copy(P.pos).addScaledVector(_f.set(0, 0, -1).applyQuaternion(P.q), 4).addScaledVector(upv, 1.4));
+    camera.fov = 62;
+  } else {
+    const d = flyby.distanceTo(P.pos);
+    if (!flybyValid || d > 420) {
+      const fwd = _f.copy(P.vel).setY(0).normalize();
+      if (fwd.lengthSq() < 0.5) fwd.set(0, 0, -1).applyQuaternion(P.q);
+      flyby.copy(P.pos).addScaledVector(fwd, 300).add(_r.set(fwd.z, 0, -fwd.x).multiplyScalar(40 * (Math.random() < 0.5 ? -1 : 1)));
+      flyby.y = Math.max(height(flyby.x, flyby.z) + 3, P.pos.y + (Math.random() * 30 - 10));
+      flybyValid = true;
+    }
+    camera.position.copy(flyby); camera.up.set(0, 1, 0); camera.lookAt(P.pos);
+    camera.fov = clamp(4000 / Math.max(d, 1), 12, 55);
+  }
+  const gh = height(camera.position.x, camera.position.z);
+  if (camera.position.y < gh + 1) camera.position.y = gh + 1;
+  
+  camera.updateProjectionMatrix();
+}
+
+/* ---------------- Input ---------------- */
+const keys = new Set();
+const settings = { invert: false, sound: true };
+addEventListener('keydown', (e) => {
+  if (e.repeat && !['ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight'].includes(e.code)) { keys.add(e.code); return; }
+  keys.add(e.code);
+  if (state !== 'fly') return;
+  if (e.code === 'KeyC') cycleCam();
+  if (e.code === 'KeyT' || e.code === 'KeyG') { plane.trim = clamp(plane.trim + (e.code === 'KeyT' ? 0.04 : -0.04), -0.4, 0.4); toast(`Trim ${plane.trim >= 0 ? 'nose up' : 'nose down'} ${Math.round(Math.abs(plane.trim) * 100)}%`); }
+  if (e.code === 'KeyF') cycleFlaps(e.shiftKey ? -1 : 1);
+  if (e.code === 'KeyR') { if (plane.onGround || plane.crashed) spawnRunway(plane.airport); else spawnAir(); }
+  if (e.code === 'KeyP' || e.code === 'Escape') pause(true);
+  if (e.code === 'Backquote') $('debug').classList.toggle('hidden');
+  if (['ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) e.preventDefault();
+});
+addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('blur', () => keys.clear());
+function cycleCam() { camMode = (camMode + 1) % CAMS.length; flybyValid = false; look.yaw = look.pitch = 0; camQ.copy(plane.q); }
+function cycleFlaps(d) { plane.flaps = clamp(plane.flaps + d, 0, 3); toast(`Flaps ${FLAPS[plane.flaps]}°`); sfx.click(); }
+
+// look-around drag (mouse or touch on empty space)
+let dragId = null, dragX = 0, dragY = 0;
+canvas.addEventListener('pointerdown', (e) => { dragId = e.pointerId; dragX = e.clientX; dragY = e.clientY; look.dragging = true; });
+addEventListener('pointermove', (e) => {
+  if (e.pointerId !== dragId) return;
+  look.yaw -= (e.clientX - dragX) * 0.006; look.pitch -= (e.clientY - dragY) * 0.004;
+  look.pitch = clamp(look.pitch, -1.2, 1.2); look.yaw = clamp(look.yaw, -Math.PI, Math.PI);
+  dragX = e.clientX; dragY = e.clientY; look.lastInteract = performance.now();
+});
+addEventListener('pointerup', (e) => { if (e.pointerId === dragId) { dragId = null; look.dragging = false; look.lastInteract = performance.now(); } });
+
+// touch stick
+const touchIn = { x: 0, y: 0, active: false, rudL: false, rudR: false, brake: false };
+{
+  const stick = $('stick'), knob = $('knob');
+  let id = null;
+  const setFrom = (e) => {
+    const r = stick.getBoundingClientRect();
+    let x = (e.clientX - (r.left + r.width / 2)) / (r.width / 2), y = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
+    const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
+    touchIn.x = x; touchIn.y = y;
+    knob.style.transform = `translate(${x * 44}px, ${y * 44}px)`;
+  };
+  stick.addEventListener('pointerdown', (e) => { id = e.pointerId; stick.setPointerCapture(id); touchIn.active = true; setFrom(e); e.stopPropagation(); });
+  stick.addEventListener('pointermove', (e) => { if (e.pointerId === id) setFrom(e); });
+  const end = (e) => { if (e.pointerId !== id) return; id = null; touchIn.active = false; touchIn.x = touchIn.y = 0; knob.style.transform = ''; };
+  stick.addEventListener('pointerup', end); stick.addEventListener('pointercancel', end);
+
+  const thr = $('throttle');
+  let tid = null;
+  const setThr = (e) => { const r = thr.getBoundingClientRect(); plane.throttle = clamp(1 - (e.clientY - r.top - 8) / (r.height - 16), 0, 1); };
+  thr.addEventListener('pointerdown', (e) => { tid = e.pointerId; thr.setPointerCapture(tid); setThr(e); e.stopPropagation(); });
+  thr.addEventListener('pointermove', (e) => { if (e.pointerId === tid) setThr(e); });
+  thr.addEventListener('pointerup', () => (tid = null)); thr.addEventListener('pointercancel', () => (tid = null));
+
+  for (const b of document.querySelectorAll('.tbtns button')) {
+    const act = b.dataset.act;
+    b.addEventListener('pointerdown', (e) => {
+      e.stopPropagation(); b.setPointerCapture(e.pointerId);
+      if (act === 'flaps') cycleFlaps(plane.flaps === 3 ? -3 : 1);
+      else if (act === 'cam') cycleCam();
+      else { touchIn[act] = true; b.classList.add('on'); }
+    });
+    const up = () => { if (act in touchIn) { touchIn[act] = false; b.classList.remove('on'); } };
+    b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
+  }
+}
+function readInput() {
+  const k = (c) => keys.has(c);
+  let p = 0, r = 0, y = 0;
+  if (k('KeyS') || k('ArrowDown')) p += 1;
+  if (k('KeyW') || k('ArrowUp')) p -= 1;
+  if (k('KeyA') || k('ArrowLeft')) r -= 1;
+  if (k('KeyD') || k('ArrowRight')) r += 1;
+  if (k('KeyQ')) y -= 1;
+  if (k('KeyE')) y += 1;
+  if (touchIn.active) { p += touchIn.y * Math.abs(touchIn.y) * 1.0; r += touchIn.x * Math.abs(touchIn.x) * 1.0; }
+  if (touchIn.rudL) y -= 1; if (touchIn.rudR) y += 1;
+  // gamepad
+  const gp = navigator.getGamepads ? [...navigator.getGamepads()].find((g) => g) : null;
+  if (gp) {
+    const dz = (v) => (Math.abs(v) < 0.08 ? 0 : v);
+    r += dz(gp.axes[0]); p += dz(gp.axes[1]); y += dz(gp.axes[2] || 0);
+    if (gp.buttons[7]?.value) plane.throttle = Math.min(1, plane.throttle + gp.buttons[7].value * 0.006);
+    if (gp.buttons[6]?.value) plane.throttle = Math.max(0, plane.throttle - gp.buttons[6].value * 0.006);
+  }
+  input.pitch = clamp(p, -1, 1); input.roll = clamp(r, -1, 1); input.yaw = clamp(y, -1, 1);
+  input.thrUp = k('ShiftLeft') || k('ShiftRight') || k('Equal') || k('NumpadAdd');
+  input.thrDn = k('ControlLeft') || k('ControlRight') || k('Minus') || k('NumpadSubtract');
+  input.brake = k('KeyB') || k('Space') || touchIn.brake;
+}
+
+/* ---------------- Audio ---------------- */
+const sfx = {
+  ctx: null, nodes: null,
+  init() {
+    if (this.ctx) { this.ctx.resume(); return; }
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)(); this.ctx = ctx;
+      const master = ctx.createGain(); master.gain.value = 0.7; master.connect(ctx.destination);
+      const eng = ctx.createGain(); eng.gain.value = 0; const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 600; lp.Q.value = 2;
+      const o1 = ctx.createOscillator(); o1.type = 'sawtooth'; const o2 = ctx.createOscillator(); o2.type = 'square'; const o3 = ctx.createOscillator(); o3.type = 'triangle';
+      const g2 = ctx.createGain(); g2.gain.value = 0.35; const g3 = ctx.createGain(); g3.gain.value = 0.6;
+      o1.connect(lp); o2.connect(g2).connect(lp); o3.connect(g3).connect(lp); lp.connect(eng).connect(master);
+      const nb = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate); const d = nb.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      const noise = ctx.createBufferSource(); noise.buffer = nb; noise.loop = true;
+      const wbp = ctx.createBiquadFilter(); wbp.type = 'bandpass'; wbp.frequency.value = 800; wbp.Q.value = 0.6;
+      const wind = ctx.createGain(); wind.gain.value = 0; noise.connect(wbp).connect(wind).connect(master);
+      const rlp = ctx.createBiquadFilter(); rlp.type = 'lowpass'; rlp.frequency.value = 180;
+      const roll = ctx.createGain(); roll.gain.value = 0; noise.connect(rlp).connect(roll).connect(master);
+      const st = ctx.createOscillator(); st.type = 'square'; st.frequency.value = 1450; const stg = ctx.createGain(); stg.gain.value = 0; st.connect(stg).connect(master);
+      [o1, o2, o3, noise, st].forEach((n) => n.start());
+      this.nodes = { master, eng, lp, o1, o2, o3, wind, wbp, roll, stg };
+    } catch (e) { this.ctx = null; }
+  },
+  update(stall) {
+    const n = this.nodes; if (!n) return;
+    const t = this.ctx.currentTime, P = plane;
+    const on = settings.sound && state === 'fly' && !P.crashed;
+    const f = (P.rpm / 60) * 2;
+    n.o1.frequency.setTargetAtTime(f, t, 0.05); n.o2.frequency.setTargetAtTime(f * 0.5, t, 0.05); n.o3.frequency.setTargetAtTime(P.rpm / 60 * 1.0 * 1.0 * 2 * 0.25 + 18, t, 0.05);
+    n.lp.frequency.setTargetAtTime(300 + P.throttle * 900, t, 0.1);
+    n.eng.gain.setTargetAtTime(on ? 0.05 + P.throttle * 0.14 : 0, t, 0.08);
+    const v = P.vel.length();
+    n.wind.gain.setTargetAtTime(on ? Math.min(0.25, (v / 80) ** 2 * 0.22) : 0, t, 0.2);
+    n.wbp.frequency.setTargetAtTime(500 + v * 12, t, 0.2);
+    n.roll.gain.setTargetAtTime(on && P.onGround ? Math.min(0.4, v / 40) * 0.5 : 0, t, 0.08);
+    n.stg.gain.setTargetAtTime(on && stall && (t * 4) % 1 < 0.6 ? 0.04 : 0, t, 0.01);
+  },
+  click() { const n = this.nodes; if (!n || !settings.sound) return; const o = this.ctx.createOscillator(), g = this.ctx.createGain(); o.frequency.value = 900; g.gain.setValueAtTime(0.06, this.ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, this.ctx.currentTime + 0.08); o.connect(g).connect(n.master); o.start(); o.stop(this.ctx.currentTime + 0.1); },
+  crash() {
+    const n = this.nodes; if (!n || !settings.sound) return; const c = this.ctx;
+    const b = c.createBuffer(1, c.sampleRate * 2.5, c.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 2.5);
+    const s = c.createBufferSource(); s.buffer = b; const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 500; const g = c.createGain(); g.gain.value = 0.8;
+    s.connect(lp).connect(g).connect(n.master); s.start();
+  },
+};
+
+/* ---------------- HUD ---------------- */
+const hud = { spd: $('hSpd'), gs: $('hGs'), aoa: $('hAoa'), alt: $('hAlt'), vs: $('hVs'), agl: $('hAgl'), thr: $('hThr'), thrBar: $('hThrBar'), rpm: $('hRpm'), rpmBar: $('hRpmBar'), flaps: $('hFlaps'), brk: $('hBrk'), cam: $('hCam'), g: $('hG'), warn: $('warn') };
+const adi = $('adi').getContext('2d'), tape = $('hdgTape').getContext('2d'), mini = $('mini').getContext('2d');
+let toastT = 0;
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); toastT = 2.6; }
+
+function drawADI(pitch, roll) {
+  const c = adi, W = 200, R = 92;
+  c.clearRect(0, 0, W, W);
+  c.save(); c.translate(100, 100);
+  c.beginPath(); c.arc(0, 0, R, 0, Math.PI * 2); c.clip();
+  c.rotate(-roll);
+  const pp = pitch / DEG * 3.2;
+  c.fillStyle = '#2f7fc4'; c.fillRect(-200, -400 + pp, 400, 400);
+  c.fillStyle = '#7a5530'; c.fillRect(-200, pp, 400, 400);
+  c.strokeStyle = '#fff'; c.lineWidth = 2; c.beginPath(); c.moveTo(-200, pp); c.lineTo(200, pp); c.stroke();
+  c.fillStyle = '#fff'; c.font = '600 11px JetBrains Mono'; c.textAlign = 'right'; c.textBaseline = 'middle'; c.lineWidth = 1.5;
+  for (let d = -30; d <= 30; d += 5) {
+    if (!d) continue; const y = pp - d * 3.2; const w = d % 10 ? 12 : 26;
+    c.beginPath(); c.moveTo(-w, y); c.lineTo(w, y); c.stroke();
+    if (!(d % 10)) c.fillText(Math.abs(d), -w - 4, y);
+  }
+  c.restore();
+  c.save(); c.translate(100, 100);
+  c.strokeStyle = 'rgba(255,255,255,.7)'; c.lineWidth = 2;
+  for (const a of [-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60]) { const r = a * DEG - Math.PI / 2; const l = a % 30 ? 6 : 11; c.beginPath(); c.moveTo(Math.cos(r) * R, Math.sin(r) * R); c.lineTo(Math.cos(r) * (R - l), Math.sin(r) * (R - l)); c.stroke(); }
+  c.rotate(-roll); c.fillStyle = '#fff'; c.beginPath(); c.moveTo(0, -R + 12); c.lineTo(-6, -R + 22); c.lineTo(6, -R + 22); c.fill(); c.rotate(roll);
+  c.strokeStyle = '#ffcc33'; c.lineWidth = 4; c.lineCap = 'round';
+  c.beginPath(); c.moveTo(-48, 0); c.lineTo(-18, 0); c.lineTo(-10, 8); c.moveTo(48, 0); c.lineTo(18, 0); c.lineTo(10, 8); c.stroke();
+  c.fillStyle = '#ffcc33'; c.beginPath(); c.arc(0, 0, 3.5, 0, 7); c.fill();
+  c.restore();
+  c.strokeStyle = 'rgba(255,255,255,.25)'; c.lineWidth = 2; c.beginPath(); c.arc(100, 100, R, 0, 7); c.stroke();
+}
+function drawTape(hdg) {
+  const c = tape, W = 360, H = 44;
+  c.clearRect(0, 0, W, H);
+  c.fillStyle = 'rgba(8,14,20,.5)'; c.fillRect(0, 0, W, H);
+  c.strokeStyle = 'rgba(255,255,255,.75)'; c.fillStyle = '#eef3f6'; c.textAlign = 'center'; c.font = '600 13px JetBrains Mono';
+  const ppd = 4;
+  for (let d = Math.floor(hdg - 45); d <= hdg + 45; d++) {
+    if (d % 5) continue; const x = W / 2 + (d - hdg) * ppd; const n = ((d % 360) + 360) % 360;
+    c.beginPath(); c.moveTo(x, H); c.lineTo(x, H - (n % 10 ? 6 : 11)); c.stroke();
+    if (!(n % 30)) c.fillText({ 0: 'N', 90: 'E', 180: 'S', 270: 'W' }[n] ?? String(n / 10).padStart(2, '0'), x, 18);
+  }
+  c.fillStyle = '#5ee3b4'; c.beginPath(); c.moveTo(W / 2, H - 14); c.lineTo(W / 2 - 6, H - 22); c.lineTo(W / 2 + 6, H - 22); c.fill();
+  c.fillStyle = '#0b1218'; c.fillRect(W / 2 - 24, 24, 48, 0);
+}
+let miniBg = null, miniCenter = { x: 1e9, z: 1e9 };
+const MINI_R = 12000;
+function drawMini() {
+  const c = mini, P = plane;
+  if (!miniBg || Math.hypot(P.pos.x - miniCenter.x, P.pos.z - miniCenter.z) > 1500) {
+    miniCenter = { x: P.pos.x, z: P.pos.z };
+    const off = document.createElement('canvas'); off.width = off.height = 48; const g = off.getContext('2d'); const img = g.createImageData(48, 48);
+    for (let j = 0; j < 48; j++) for (let i = 0; i < 48; i++) {
+      const x = miniCenter.x + (i / 47 - 0.5) * 2 * MINI_R * 1.3, z = miniCenter.z + (j / 47 - 0.5) * 2 * MINI_R * 1.3, h = rawHeight(x, z);
+      let r, gg, b;
+      if (h < 0.5) { r = 20; gg = 60; b = 90; } else if (h < 1500) { const t = h / 1500; r = 50 + t * 60; gg = 80 + t * 25; b = 40 + t * 40; } else { r = gg = b = 150 + Math.min(80, (h - 1500) / 8); }
+      const k = (j * 48 + i) * 4; img.data[k] = r; img.data[k + 1] = gg; img.data[k + 2] = b; img.data[k + 3] = 255;
+    }
+    g.putImageData(img, 0, 0); miniBg = off;
+  }
+  const W = 160, sc = W / 2 / MINI_R;
+  c.clearRect(0, 0, W, W);
+  c.save(); c.beginPath(); c.arc(80, 80, 80, 0, 7); c.clip();
+  c.imageSmoothingEnabled = true;
+  const span = 2 * MINI_R * 1.3 * sc;
+  c.drawImage(miniBg, 80 + (miniCenter.x - P.pos.x) * sc - span / 2, 80 + (miniCenter.z - P.pos.z) * sc - span / 2, span, span);
+  c.fillStyle = 'rgba(0,0,0,.25)'; c.fillRect(0, 0, W, W);
+  for (const a of AIRPORTS) {
+    const x = 80 + (a.x - P.pos.x) * sc, y = 80 + (a.z - P.pos.z) * sc;
+    const inside = Math.hypot(x - 80, y - 80) < 74;
+    const ang = Math.atan2(y - 80, x - 80);
+    const px = inside ? x : 80 + Math.cos(ang) * 72, py = inside ? y : 80 + Math.sin(ang) * 72;
+    c.save(); c.translate(px, py); c.rotate(-a.rot); c.fillStyle = '#ffffff'; c.fillRect(-1.5, -6, 3, 12); c.restore();
+    c.fillStyle = '#ffffff'; c.font = '600 9px JetBrains Mono'; c.textAlign = 'center'; if (inside) c.fillText(a.code, px, py - 9);
+  }
+  c.restore();
+  _eul.setFromQuaternion(P.q, 'YXZ');
+  c.save(); c.translate(80, 80); c.rotate(-_eul.y); c.fillStyle = '#5ee3b4';
+  c.beginPath(); c.moveTo(0, -8); c.lineTo(6, 6); c.lineTo(0, 3); c.lineTo(-6, 6); c.closePath(); c.fill(); c.restore();
+  c.fillStyle = '#eef3f6'; c.font = '700 11px JetBrains Mono'; c.textAlign = 'center'; c.fillText('N', 80, 13);
+}
+let lastHud = 0;
+function updateHUD(now) {
+  if (now - lastHud < 66) return; lastHud = now;
+  const P = plane;
+  _eul.setFromQuaternion(P.q, 'YXZ');
+  const pitch = _eul.x, roll = _eul.z;
+  const hdg = ((-_eul.y / DEG) % 360 + 360) % 360;
+  const gh = height(P.pos.x, P.pos.z);
+  const kt = P.ias * 1.94384, gs = Math.hypot(P.vel.x, P.vel.z) * 1.94384;
+  hud.spd.textContent = Math.round(kt); hud.gs.textContent = Math.round(gs);
+  hud.aoa.textContent = `${(P.alpha / DEG).toFixed(0)}°`;
+  hud.alt.textContent = Math.round(P.pos.y * 3.28084).toLocaleString('en-US');
+  hud.vs.textContent = Math.round(P.vel.y * 196.85 / 10) * 10;
+  hud.agl.textContent = Math.max(0, Math.round((P.pos.y - GEAR_H - gh) * 3.28084));
+  hud.thr.textContent = `${Math.round(P.throttle * 100)}%`; hud.thrBar.style.width = `${P.throttle * 100}%`;
+  hud.rpm.textContent = Math.round(P.rpm / 10) * 10; hud.rpmBar.style.width = `${clamp(P.rpm / 2800, 0, 1) * 100}%`;
+  hud.flaps.textContent = `${FLAPS[P.flaps]}°`; hud.brk.textContent = P.brake ? 'ON' : 'OFF'; hud.cam.textContent = CAMS[camMode];
+  hud.g.textContent = P.gLoad.toFixed(1);
+  $('thrFill').style.height = `${P.throttle * 100}%`; $('thrHandle').style.bottom = `calc(${P.throttle * 100}% - ${P.throttle * 14}px)`;
+  drawADI(pitch, roll); drawTape(hdg); drawMini();
+  let w = '', amber = false;
+  const agl = P.pos.y - GEAR_H - gh;
+  if (!P.onGround && P.alpha > 0.235 && P.vel.length() > 8) w = 'STALL';
+  else if (!P.onGround && agl < 120 && P.vel.y < -9) w = 'PULL UP';
+  else if (P.ias > 88) { w = 'OVERSPEED'; amber = true; }
+  else if (!P.onGround && Math.abs(roll) > 1.0) { w = 'BANK ANGLE'; amber = true; }
+  hud.warn.textContent = w; hud.warn.style.display = w ? 'block' : 'none'; hud.warn.classList.toggle('amber', amber);
+  return w === 'STALL';
+}
+
+/* ---------------- Debug ---------------- */
+const dbg = $('debug');
+let frames = 0, fpsT = performance.now(), fps = 0;
+function updateDebug(now) {
+  frames++;
+  if (now - fpsT >= 1000) {
+    fps = (frames * 1000) / (now - fpsT); frames = 0; fpsT = now;
+    const i = renderer.info.render;
+    dbg.textContent = `FPS ${fps.toFixed(0)} · draw ${i.calls} · tri ${(i.triangles / 1000).toFixed(0)}k · chunks ${chunks.size}`;
+  }
+}
+
+/* ---------------- State / menus ---------------- */
+let state = 'title';
+let stallOn = false;
+function startGame(mode) {
+  sfx.init();
+  state = 'fly';
+  $('title').classList.add('hidden'); $('hud').classList.remove('hidden');
+  if (IS_TOUCH) $('touch').classList.remove('hidden');
+  if (mode === 'air') spawnAir(); else spawnRunway(0);
+  camQ.copy(plane.q);
+  toast(mode === 'air' ? `Airborne over ${PLACE.name}` : 'Runway · full throttle, rotate at 55 kt');
+}
+function pause(on) {
+  if (on && state !== 'fly') return;
+  state = on ? 'pause' : 'fly';
+  $('pause').classList.toggle('hidden', !on);
+  if (on) { $('invert2').checked = settings.invert; }
+  keys.clear();
+}
+$('startRunway').onclick = () => startGame('runway');
+$('startAir').onclick = () => startGame('air');
+$('pauseBtn').onclick = () => pause(true);
+$('resume').onclick = () => pause(false);
+$('respawnRunway').onclick = () => { spawnRunway(plane.airport); pause(false); };
+$('respawnAir').onclick = () => { spawnAir(); pause(false); };
+$('teleport').onclick = () => { spawnApproach((plane.airport + 1) % AIRPORTS.length); pause(false); camQ.copy(plane.q); };
+$('crashRunway').onclick = () => { spawnRunway(plane.airport); camQ.copy(plane.q); };
+$('crashAir').onclick = () => { spawnAir(); camQ.copy(plane.q); };
+$('tod').oninput = (e) => setTimeOfDay(e.target.value / 100);
+$('cloudAmt').oninput = (e) => (cloudAmt = e.target.value / 100);
+$('sound').onchange = (e) => (settings.sound = e.target.checked);
+$('invert').onchange = (e) => (settings.invert = e.target.checked);
+$('invert2').onchange = (e) => { settings.invert = e.target.checked; $('invert').checked = settings.invert; };
+$('quality').onchange = (e) => {
+  qName = e.target.value; Q = QUALITY[qName];
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, Q.pr));
+  sun.castShadow = Q.shadows > 0;
+  if (Q.shadows) { sun.shadow.mapSize.set(Q.shadows, Q.shadows); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+  for (const [, ch] of chunks) if (ch.trees) { for (const t of ch.trees) { scene.remove(t); t.dispose(); } ch.trees = null; }
+  applyFog();
+};
+function applyFog() {
+  const dist = Q.radius * CH;
+  scene.fog.density = 0;
+  cloudMat.uniforms.uFogD.value = 1.2 / dist;
+}
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+
+/* ---------------- Main loop ---------------- */
+const FIXED = 1 / 120;
+let pendingChunks = 0, acc = 0, last = performance.now(), manual = false, titleT = 0;
+
+function simulate(dt) {
+  if (state === 'fly') {
+    readInput();
+    acc += dt;
+    let n = 0;
+    while (acc >= FIXED && n < 30) { stepPhysics(FIXED); acc -= FIXED; n++; }
+    if (n >= 30) acc = 0;
+  } else if (state === 'title') {
+    titleT += dt;
+  }
+}
+function syncVisuals(dt, now) {
+  const P = plane;
+  if (state === 'title') {
+    // cinematic orbit around a plane flying over the field
+    const t = titleT * 0.05;
+    P.pos.set(Math.sin(t) * 900, AIRPORTS[0].elev + 260, -Math.cos(t) * 900);
+    P.q.setFromEuler(new THREE.Euler(0.03, t + Math.PI / 2 + Math.PI, -0.42, 'YXZ'));
+    P.rpm = 2300; P.throttle = 0.7;
+  }
+  model.group.position.copy(P.pos);
+  model.group.quaternion.copy(P.q);
+  model.prop.rotation.z += (P.rpm / 60) * Math.PI * 2 * dt * 0.13;
+  model.disc.material.opacity = clamp((P.rpm - 900) / 2000, 0, 0.18);
+  model.ailerons[0].rotation.x = P.ail * 0.35; model.ailerons[1].rotation.x = -P.ail * 0.35;
+  model.elev.rotation.x = P.elev * 0.4; model.rud.rotation.y = -P.rud * 0.4;
+  model.yoke.rotation.x = P.elev * 0.2;
+
+  if (state === 'title') {
+    const t = titleT * 0.05;
+    const f = _f.set(0, 0, -1).applyQuaternion(P.q);
+    const side = _r.set(-f.z, 0, f.x);
+    camera.position.copy(P.pos).addScaledVector(f, -22 + Math.sin(t * 2) * 6).addScaledVector(side, -9).add(_tmp.set(0, 4, 0));
+    camera.up.set(0, 1, 0); camera.lookAt(_ax.copy(P.pos).addScaledVector(side, -7).addScaledVector(f, 4)); camera.fov = 50; camera.updateProjectionMatrix();
+  } else updateCamera(dt);
+
+  sun.position.copy(P.pos).addScaledVector(sunDir, 400);
+  sun.target.position.copy(P.pos); sun.target.updateMatrixWorld();
+  const snap = WATER_SIZE / WATER_REP;
+  water.position.set(Math.round(camera.position.x / snap) * snap, 0, Math.round(camera.position.z / snap) * snap);
+  waterNormals.offset.set((now * 0.00001) % 1, (now * 0.000007) % 1);
+  updateClouds(P.pos.x, P.pos.z, camera.position, dt);
+  updateExplosion(dt);
+  if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').classList.remove('show'); }
+}
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min((now - last) / 1000, 0.1); last = now;
+  if (!manual) simulate(dt);
+    syncVisuals(manual ? 0 : dt, now);
+  if (state !== 'title') stallOn = updateHUD(now) ?? stallOn;
+  sfx.update(stallOn);
+  syncWorld(camera);
+  renderer.render(scene, camera);
+  updateDebug(now);
+}
+
+/* ---------------- Testing hooks ---------------- */
+window.advanceTime = (ms) => {
+  manual = true;
+  const steps = Math.max(1, Math.round(ms / (1000 / 60)));
+  for (let i = 0; i < steps; i++) simulate(1 / 60);
+  syncVisuals(ms / 1000, performance.now());
+  renderer.render(scene, camera);
+};
+window.render_game_to_text = () => {
+  const P = plane; _eul.setFromQuaternion(P.q, 'YXZ');
+  return JSON.stringify({
+    coords: '+x east, -z north, +y up (m)', state, crashed: P.crashed, onGround: P.onGround,
+    pos: { x: +P.pos.x.toFixed(1), y: +P.pos.y.toFixed(1), z: +P.pos.z.toFixed(1) },
+    iasKt: +(P.ias * 1.94384).toFixed(1), vsFpm: Math.round(P.vel.y * 196.85), aglM: +(P.pos.y - GEAR_H - height(P.pos.x, P.pos.z)).toFixed(1),
+    pitchDeg: +(_eul.x / DEG).toFixed(1), rollDeg: +(_eul.z / DEG).toFixed(1), hdgDeg: +((((-_eul.y / DEG) % 360) + 360) % 360).toFixed(1),
+    alphaDeg: +(P.alpha / DEG).toFixed(1), throttle: +P.throttle.toFixed(2), flaps: FLAPS[P.flaps], cam: CAMS[camMode], chunks: chunks.size,
+  });
+};
+window.__game = { camera, model, plane, input, keys, spawnRunway, spawnAir, spawnApproach, setTimeOfDay };
+
+/* ---------------- Boot ---------------- */
+setTimeOfDay(0.38);
+applyFog();
+{
+  for (const o of scene.children) if (o !== model.group && !o.isLight && o !== sun.target) o.visible = false;
+  const b = $('startRunway'), b2 = $('startAir'), msg = $('loading'), key = $('token');
+  b.disabled = b2.disabled = true;
+  $('place').value = PLACE_ID;
+  $('place').onchange = (e) => { try { localStorage.setItem('place', e.target.value); } catch {} location.reload(); };
+  const load = async () => {
+    const token = key.value.trim();
+    if (!token) { msg.textContent = 'Paste your Cesium ion token, then tap Load world.'; return; }
+    $('load').disabled = true; msg.textContent = 'Loading real world…';
+    try {
+      AIRPORTS[0].elev = await initWorld(token);
+      try { localStorage.setItem('ionToken', token); } catch {}
+      b.disabled = b2.disabled = false; msg.textContent = 'World ready';
+    } catch (err) {
+      console.error(err); $('load').disabled = false;
+      msg.textContent = 'Could not load. Check the token and your internet.';
+    }
+  };
+  $('load').onclick = load;
+  AIRPORTS[0].elev = 0;
+  try { key.value = localStorage.getItem('ionToken') || ''; } catch {}
+  load();
+}
+requestAnimationFrame(frame);
+
+</script>
+</body>
+</html>
